@@ -1,0 +1,64 @@
+# Build outputs
+bin/
+obj/
+Obj/
+Output/
+Library/
+Temp/
+Logs/
+*.dll
+*.pdb
+*.mdb
+*.exe
+*.zip
+
+# Unity / IDE generated
+*.csproj
+*.sln
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.opendb
+*.VC.db
+.vs/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Secrets and local configuration
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+*.jks
+local.paths.json
+*.local.json
+*.local.props
+secrets/
+
+# Logs and scratch
+*.log
+build-*.log
+_tmp_*/
+_backup_*/
+__pycache__/
+*.pyc
+*.dmp
+
+# Local debug / extraction / oversized source
+artifacts~/
+artifacts/
+Evidence~/
+.analysis/
+tools~/source/
+tools~/__pycache__/
+*.blend
+*.blend.meta
+*PatchProbe.cs
+*PatchProbe.cs.meta
