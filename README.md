@@ -1,6 +1,6 @@
 # Inside Wall Editor 1.0.0
 
-[Français](releases~/1.0.0/README.fr.md) · [Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3847394987)
+[Français](releases~/1.0.0/README.fr.md) · [Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3847394987) · [Buy me a coffee](https://buymeacoffee.com/capitaine)
 
 Inside Wall Editor adds a **Construction** toolbar to the Interior Designer and Blueprint Creator in *Big Ambitions*. Use it to divide an apartment into rooms or rebuild a Hamptons house from the ground floor up.
 

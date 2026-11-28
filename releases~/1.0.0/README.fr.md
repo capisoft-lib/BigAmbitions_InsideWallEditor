@@ -1,6 +1,6 @@
 # Inside Wall Editor 1.0.0
 
-[English](../../README.md)
+[English](../../README.md) · [M’offrir un café](https://buymeacoffee.com/capitaine)
 
 Ajoutez des cloisons dans l’éditeur intérieur de Big Ambitions, avec les éléments et comportements du jeu installé.
 
