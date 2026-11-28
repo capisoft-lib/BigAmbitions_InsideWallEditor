@@ -1,5 +1,15 @@
 Split a studio into a bedroom and living room, or clear a Hamptons plot and rebuild the house around a staircase of your own. Enable Inside Wall Editor and open [b]Construction[/b] in the in-game Interior Designer or the main-menu Blueprint Creator.
 
+[h2]A T5 lounge, before and after[/h2]
+The green preview follows the pointer as the wall snaps to 45°. A hinged door opens through the tall partition. A 90 cm half wall and a diagonal countertop divide the lounge while keeping the stairs in view.
+
+[img]https://raw.githubusercontent.com/capisoft-lib/BigAmbitions_InsideWallEditor/main/releases~/1.0.0/media/T5-diagonals/T5-angled-lounge-before-after.jpg[/img]
+
+[img]https://raw.githubusercontent.com/capisoft-lib/BigAmbitions_InsideWallEditor/main/releases~/1.0.0/media/T5-diagonals/T5-wall-options.jpg[/img]
+
+[img]https://raw.githubusercontent.com/capisoft-lib/BigAmbitions_InsideWallEditor/main/releases~/1.0.0/media/T5-diagonals/T5-diagonals-and-half-walls.gif[/img]
+[url=https://raw.githubusercontent.com/capisoft-lib/BigAmbitions_InsideWallEditor/main/releases~/1.0.0/media/T5-diagonals/T5-diagonals-and-half-walls.mp4]Download the gameplay clip (MP4, 22 seconds)[/url]
+
 [h2]Walls, doors and windows[/h2]
 [list]
 [*][b]Change the floor plan.[/b] Draw straight walls or 45° diagonals on a 0.5 m grid. Shift-drag to outline a rectangular room. Choose full-height partitions, 90 cm half walls or half walls with a countertop.
@@ -24,5 +34,7 @@ Save under a new name to keep your original blueprint. Share the layout with pla
 From the street, the city displays the original house exterior. If your character stops at the gate, click the destination again. The hired interior design service is unavailable on properties with a modified floor plan.
 
 English and French interface. Tested with Big Ambitions build 3682.
+
+Explore the source code for Inside Wall Editor on [url=https://github.com/capisoft-lib/BigAmbitions_InsideWallEditor]GitHub[/url].
 
 If you’ve enjoyed building with the editor and would like to support my work, you can [url=https://buymeacoffee.com/capitaine]buy me a coffee[/url]. Thank you!
