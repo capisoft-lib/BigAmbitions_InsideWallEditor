@@ -1,7 +1,12 @@
 {
   "name": "InsideWallEditor",
   "rootNamespace": "InsideWallEditor",
-  "references": [],
+  "references": [
+    "Unity.ResourceManager",
+    "Unity.InputSystem",
+    "Unity.AI.Navigation",
+    "Unity.RenderPipelines.HighDefinition.Runtime"
+  ],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": false,
@@ -10,15 +15,20 @@
     "Newtonsoft.Json.dll",
     "BigAmbitions.dll",
     "BigAmbitions.ModAPI.dll",
+    "BigAmbitions.ModsInternal.dll",
     "BigAmbitions.InputSystem.dll",
     "BigAmbitions.InteriorDesigner.dll",
+    "BigAmbitions.SoundSystem.dll",
     "BigAmbitions.Items.dll",
     "BigAmbitions.PlacementSystem.dll",
     "HGExtensions.dll",
-    "HGPlugins.dll"
+    "HGPlugins.dll",
+    "InsideWallEditor.Harmony.dll"
   ],
   "autoReferenced": false,
-  "defineConstraints": ["BA_GAME_DLLS_IMPORTED"],
+  "defineConstraints": [
+    "BA_GAME_DLLS_IMPORTED"
+  ],
   "versionDefines": [],
   "noEngineReferences": false
 }

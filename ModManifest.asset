@@ -15,10 +15,10 @@ MonoBehaviour:
   ModId: InsideWallEditor
   DisplayName: Inside Wall Editor
   Author: capisoft-lib
-  Version: 0.2.2
+  Version: 1.0.0
   AssetBundleName:
   ModAssembly: {fileID: 5897886265953266890, guid: b5e9c8f719ea46e7a301d5d2946cb812, type: 3}
   LocalesFolder: {fileID: 102900000, guid: d6f41a820b7e4fca8e0a9c358a2d741c, type: 3}
-  DependenciesFolder: {fileID: 0}
+  DependenciesFolder: {fileID: 102900000, guid: 190947c1695542a58b1a4a28b50dd4f2, type: 3}
   EnumsFile: {fileID: 0}
-  TargetPlatforms: 1
+  TargetPlatforms: 3

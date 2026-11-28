@@ -1,0 +1,6 @@
+1.0.0 — First public release
+
+• Edit walls, doors and windows in apartments and supported houses using the Construction toolbar.
+• Build stairs, landings, railings and floors on the available house levels.
+• Save structural edits in blueprints and restore them on matching buildings.
+• Includes the T1 exterior finish, imported delivery point and hand truck position fixes from 0.8.14. Rebuilt house navigation preserves the doorway and the route to the street.

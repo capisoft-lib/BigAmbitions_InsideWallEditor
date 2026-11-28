@@ -1,0 +1,138 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using UnityEngine;
+using UnityEngine.AI;
+
+namespace InsideWallEditor
+{
+    // Keep original objects and their UUIDs intact: undo, changing buildings and
+    // reload restore the exact native component hierarchy.
+    internal sealed class NativeWallRemoval
+    {
+        internal readonly InteriorElement Source;
+        private readonly bool _active;
+        private readonly bool _connectNavigation;
+        internal readonly GameObject RemovedRoot;
+        internal bool IsStaircase => RemovedRoot != null && RemovedRoot != Source.gameObject;
+        private GameObject _links;
+        private readonly List<(Renderer renderer,bool enabled,bool forced)> _renderers=new List<(Renderer,bool,bool)>();
+        private readonly List<(GameObject door, bool active)> _doors = new List<(GameObject, bool)>();
+
+        internal static bool CanRemove(InteriorElement source, bool house = false)
+        {
+            if (source == null || !source.IsWall || string.IsNullOrEmpty(source.UUID)
+                || source.UUID.StartsWith("insidewalleditor:", StringComparison.Ordinal)
+                || source.meshFilter?.sharedMesh == null) return false;
+            var bounds = source.meshFilter.sharedMesh.bounds;
+            if (bounds.size.x <= .01f || bounds.size.y <= .1f || bounds.size.z <= .001f) return false;
+            // Demolition is not the same operation as inserting an opening.
+            // Interior partitions include native corners and T junctions.
+            // Perimeter/hall modules may host exterior windows but cannot be removed.
+            return source.meshFilter.sharedMesh.name.StartsWith("SM_Partition_", StringComparison.Ordinal)
+                || house;
+        }
+
+        internal static bool IsPerimeter(InteriorElement source)
+            => source?.meshFilter?.sharedMesh != null
+                && source.meshFilter.sharedMesh.name.StartsWith("SM_Perimeter_", StringComparison.Ordinal);
+
+        internal static bool CanHostOpening(InteriorElement source, bool window, bool house = false)
+            => source != null && source.IsWall && IsPlainModule(source)
+                && (window ? NativeArchitecture.IsExterior(source) : CanRemove(source, house) && (house || !IsPerimeter(source)));
+
+        internal static bool IsPlainModule(InteriorElement source)
+        {
+            if (source?.meshFilter?.sharedMesh == null) return false;
+            var match = Regex.Match(source.meshFilter.sharedMesh.name, @"^SM_(Partition|Perimeter)_(\d+)x");
+            if (!match.Success || !int.TryParse(match.Groups[2].Value, out int width)) return false;
+            var bounds = source.meshFilter.sharedMesh.bounds;
+            // Allow the small endpoint extension of our temporary miter mesh.
+            // Native perimeter modules include facade trim: depth .375, centre z=-.6125.
+            // Their structural centreline is still z=-.5, like the partition modules.
+            return width >= 1 && width <= 4 && Mathf.Abs(bounds.size.x - width) <= .2f && bounds.size.z <= .4f;
+        }
+
+        internal static GameObject StaircaseRoot(InteriorElement source)
+        {
+            if(source==null)return null;
+            foreach(var t in source.GetComponentsInParent<Transform>(true))
+                if(t.name.StartsWith("SM_BH_",StringComparison.Ordinal)&&t.name.EndsWith("_Stairs",StringComparison.Ordinal))return t.gameObject;
+            return null;
+        }
+
+        internal NativeWallRemoval(InteriorElement source, bool connectNavigation = true)
+        {
+            Source = source;
+            _connectNavigation = connectNavigation;
+            RemovedRoot = StaircaseRoot(source) ?? source.gameObject;
+            _active = RemovedRoot.activeSelf;
+            foreach (var door in source.GetComponentsInChildren<DoorController>(true)
+                .Concat(new[] { source.doorController }).Where(door => door != null).Distinct())
+            {
+                // Some vanilla doors are referenced siblings, not children of the frame.
+                if (door.gameObject == source.gameObject) continue;
+                _doors.Add((door.gameObject, door.gameObject.activeSelf));
+                door.gameObject.SetActive(false);
+            }
+            foreach(var renderer in RemovedRoot.GetComponentsInChildren<Renderer>(true)) {
+                _renderers.Add((renderer,renderer.enabled,renderer.forceRenderingOff));
+                renderer.enabled=false;renderer.forceRenderingOff=true;
+            }
+            RemovedRoot.SetActive(false);
+        }
+
+        internal void ConnectNavigation(Transform parent)
+        {
+            if (!_connectNavigation) return;
+            // Native floors have pre-baked navigation around the original walls.
+            // Bridge only floor-to-floor gaps whose physics path is now clear.
+            var mesh = Source.meshFilter.sharedMesh.bounds;
+            _links = new GameObject("InsideWallEditor removed wall passages");
+            _links.transform.SetParent(parent, false);
+            ConnectAcross(mesh, false);
+            if (mesh.size.z > .35f) ConnectAcross(mesh, true);
+        }
+
+        private void ConnectAcross(Bounds mesh, bool alongZ)
+        {
+            int count = Mathf.Clamp(Mathf.CeilToInt(alongZ
+                ? mesh.size.z * Mathf.Abs(Source.transform.lossyScale.z)
+                : mesh.size.x * Mathf.Abs(Source.transform.lossyScale.x)), 1, 64);
+            for (int i = 0; i < count; i++)
+            {
+                float t = (i + .5f) / count;
+                Vector3 local = alongZ
+                    ? new Vector3(mesh.center.x, mesh.min.y, Mathf.Lerp(mesh.min.z, mesh.max.z, t))
+                    : new Vector3(Mathf.Lerp(mesh.min.x, mesh.max.x, t), mesh.min.y, mesh.center.z);
+                Vector3 offset = alongZ ? Vector3.right * (mesh.extents.x + .65f) : Vector3.forward * (mesh.extents.z + .65f);
+                Vector3 a = Source.transform.TransformPoint(local - offset);
+                Vector3 b = Source.transform.TransformPoint(local + offset);
+                if (!NavMesh.SamplePosition(a, out var from, .45f, NavMesh.AllAreas)
+                    || !NavMesh.SamplePosition(b, out var to, .45f, NavMesh.AllAreas)
+                    || Mathf.Abs(from.position.y - a.y) > .25f || Mathf.Abs(to.position.y - b.y) > .25f
+                    || Vector3.Distance(from.position, to.position) < .5f
+                    || Physics.Linecast(from.position + Vector3.up, to.position + Vector3.up,
+                        Helpers.LayerHelper.wallsLayerMask, QueryTriggerInteraction.Ignore)) continue;
+                var start = new GameObject("Start").transform; start.SetParent(_links.transform); start.position = from.position;
+                var end = new GameObject("End").transform; end.SetParent(_links.transform); end.position = to.position;
+                var link = start.gameObject.AddComponent<OffMeshLink>();
+                link.enabled = false;
+                link.startTransform = start; link.endTransform = end;
+                link.biDirectional = true; link.autoUpdatePositions = true;
+                link.area = 0; link.activated = true; link.enabled = true;
+                link.UpdatePositions();
+            }
+        }
+
+        internal void Restore()
+        {
+            if (_links != null) { _links.SetActive(false); NativeArchitecture.Destroy(_links); }
+            if (RemovedRoot != null) RemovedRoot.SetActive(_active);
+            foreach(var state in _renderers)if(state.renderer!=null){state.renderer.forceRenderingOff=state.forced;state.renderer.enabled=state.enabled;}
+            foreach (var state in _doors)
+                if (state.door != null) state.door.SetActive(state.active);
+        }
+    }
+}

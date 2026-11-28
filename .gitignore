@@ -62,3 +62,11 @@ tools~/__pycache__/
 *.blend.meta
 *PatchProbe.cs
 *PatchProbe.cs.meta
+
+# Only the dependency that ships with the mod belongs in source control.
+!/Dependencies/InsideWallEditor.Harmony.dll
+
+# Local integration fixtures and draft Workshop material live alongside the SDK.
+/tools~/*
+!/tools~/audit-vanilla.py
+!/tools~/prepare-harmony.ps1

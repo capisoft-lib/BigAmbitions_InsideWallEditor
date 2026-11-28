@@ -1,0 +1,15 @@
+04-apartment-doors.jpg
+EN  Choose a doorway for an apartment partition.
+FR  Choix d’une ouverture dans une cloison d’appartement.
+
+03-empty-plot.jpg
+EN  A cleared T1 plot with its pool, driveway and delivery points.
+FR  La parcelle T1 vidée avec sa piscine, son allée et ses points de livraison.
+
+01-construction-toolbar.jpg
+EN  The Construction toolbar in the Blueprint Creator.
+FR  La barre Construction dans le créateur de blueprints.
+
+02-two-storey-house.jpg
+EN  A rebuilt T1 house with an open stairwell and an upper floor.
+FR  Une maison T1 reconstruite avec un étage et une trémie d’escalier.

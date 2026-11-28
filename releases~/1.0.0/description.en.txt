@@ -1,0 +1,28 @@
+Split a studio into a bedroom and living room, or clear a Hamptons plot and rebuild the house around a staircase of your own. Enable Inside Wall Editor and open [b]Construction[/b] in the in-game Interior Designer or the main-menu Blueprint Creator.
+
+[h2]Walls, doors and windows[/h2]
+[list]
+[*][b]Change the floor plan.[/b] Draw straight walls or 45° diagonals on a 0.5 m grid. Shift-drag to outline a rectangular room. Choose full-height partitions, 90 cm half walls or half walls with a countertop.
+[*][b]Connect rooms.[/b] Fit a 1 m or 2 m open frame, a 1 m automatic swing door or a 3 m double doorway with both leaves fixed open. Click a door again to reverse its orientation. A 6 m garage door fits a clear stretch of residential exterior wall 3.5 m or 4.5 m high.
+[*][b]Change the windows.[/b] Choose classic, six-pane, double, full-height or transom windows for compatible exterior walls. Flip a window you placed, swap its model or remove it to close the opening. Doors and windows also fit compatible diagonal walls.
+[*][b]Open up a room.[/b] Click or drag the demolition brush to remove sections, or hold Ctrl and drag while building. Hold Shift to follow a wall up to its corners, or clear every interior partition on the current floor in one action. Apartment boundaries and shared halls stay protected.
+[/list]
+
+[h2]Rebuild a Hamptons house[/h2]
+[list]
+[*][b]Redraw the footprint.[/b] Remove original façade walls, doors, windows and stairs. Draw new exterior walls that pick up the house’s façade finish. Clear walls and sellable furniture on one level, strip an entire storey, or clear the whole plot back to grass. The pool and fixed outdoor features stay in place.
+[*][b]Build the floors.[/b] Drag rectangles of 1 × 1 m tiles on the ground or upper floor, even on an empty level. Remove tiles, cut an opening in the upper floor or fill it back in. The house uses the levels provided by the game.
+[*][b]Design the staircase.[/b] Place stairs with a built-in landing or straight stairs 1, 1.5, 2 or 3 m wide. Stairs cut their own opening upstairs. Add separate 2 × 2 m landings, adjust their height in 25 cm steps and line the edge with 2 m railings. Choose wood, metal or glass for straight stairs and separate railings.
+[*][b]Plan your deliveries.[/b] Move and rotate the delivery zone and the hand truck pickup and return point on the ground floor. The delivery zone keeps its existing contents.
+[/list]
+
+[h2]Finishes and blueprints[/h2]
+Use the game’s paint tools on wall faces, floors, countertops, stair treads and landings. Shift-click a wall to paint one face up to the adjoining corners, or a floor to cover the whole room. Paint follows the new room boundaries, including diagonals. Construction is free, finishes use the game’s prices, and edits support undo and redo.
+
+Save under a new name to keep your original blueprint. Share the layout with players who have the mod enabled and the same building size and variant. The optional Empty_T1_Clean through Empty_T16_Clean templates are separate. Opening one without the mod shows a missing-mod warning and loads the original house if you continue. Enable the mod and reopen the original blueprint to see the empty plot.
+
+From the street, the city displays the original house exterior. If your character stops at the gate, click the destination again. The hired interior design service is unavailable on properties with a modified floor plan.
+
+English and French interface. Tested with Big Ambitions build 3682.
+
+If you’ve enjoyed building with the editor and would like to support my work, you can [url=https://buymeacoffee.com/capitaine]buy me a coffee[/url]. Thank you!
