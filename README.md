@@ -1,4 +1,4 @@
-# Inside Wall Editor 1.0.0
+# Inside Wall Editor 1.0.1
 
 [Français](releases~/1.0.0/README.fr.md) · [Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3847394987) · [Buy me a coffee](https://buymeacoffee.com/capitaine)
 
@@ -29,4 +29,4 @@ The sixteen **empty plot blueprints**, `Empty_T1_Clean` through `Empty_T16_Clean
 
 The mod loads building models and materials from the installed game. Its bundled Harmony 2.4.2 dependency is covered by the [Harmony MIT license](Harmony.LICENSE).
 
-Version 1.0.0 was tested with Big Ambitions build **3682**. The in-game interface supports English and French.
+Version 1.0.1 was tested with Big Ambitions build **3682**. From an edited Hamptons villa, click the street once to walk through the gate to the selected spot. The in-game interface supports English and French.

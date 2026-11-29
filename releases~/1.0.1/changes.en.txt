@@ -1,0 +1,1 @@
+1.0.1 - Fixed walking from edited Hamptons villas to the street. One click on the road now takes your character downstairs, through the gate and on to your destination.

@@ -15,7 +15,7 @@ MonoBehaviour:
   ModId: InsideWallEditor
   DisplayName: Inside Wall Editor
   Author: capisoft-lib
-  Version: 1.0.0
+  Version: 1.0.1
   AssetBundleName:
   ModAssembly: {fileID: 5897886265953266890, guid: b5e9c8f719ea46e7a301d5d2946cb812, type: 3}
   LocalesFolder: {fileID: 102900000, guid: d6f41a820b7e4fca8e0a9c358a2d741c, type: 3}

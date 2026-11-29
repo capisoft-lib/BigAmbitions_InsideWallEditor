@@ -69,6 +69,33 @@ namespace InsideWallEditor
             Patch(typeof(InteriorDesignerUI),"OnSaveBlueprintUIClosed",nameof(AfterSavedBlueprintClosed),true);
             Patch(typeof(LayoutScreenshotGenerator),"GenerateThumbnails",nameof(BeforeThumbnail),false);
             Patch(typeof(LayoutScreenshotGenerator),"GenerateThumbnails",nameof(AfterThumbnail),true);
+            Patch(typeof(PlayerController), nameof(PlayerController.SetNewDestination), nameof(BeforeDestination), false);
+            Patch(typeof(PlayerController), nameof(PlayerController.SetNewDestination), nameof(AfterDestination), true);
+            Patch(typeof(ViewBlockingEntity), nameof(ViewBlockingEntity.OnIoLeftClick), nameof(BeforeRoadClick), false);
+        }
+
+        private static bool BeforeRoadClick(ViewBlockingEntity __instance, ref bool __result)
+        {
+            if (!(__instance is Streets.BridgeController) || WallEditorRuntime.Current == null
+                || !WallEditorRuntime.Current.ClickVillaRoad(__instance)) return true;
+            __result = true;
+            return false;
+        }
+
+        private static void BeforeDestination(PlayerController __instance, ref Vector3 target, bool showParticleEffect,
+            bool removeGoal, out WallEditorRuntime.StreetWalk __state)
+        {
+            __state = showParticleEffect && removeGoal && WallEditorRuntime.Current != null
+                ? WallEditorRuntime.Current.FindStreetWalk(__instance, target) : null;
+            if (__state != null) target = __state.Gate;
+        }
+
+        private static void AfterDestination(PlayerController __instance, WallEditorRuntime.StreetWalk __state,
+            Vector3 ____lastSafeTarget, Vector3 __result)
+        {
+            if (__state != null && __result.Equals(____lastSafeTarget)
+                && (__result - __state.Gate).sqrMagnitude < 0.25f && !__instance.NavigationDisabled)
+                WallEditorRuntime.Current?.BeginStreetWalk(__instance, __state);
         }
 
         private static void BeforeThumbnail(LayoutScreenshotGenerator __instance,out Action __state)

@@ -205,6 +205,7 @@ namespace InsideWallEditor
         {
             if (_disposed) return;
             RefreshBuilding();
+            CheckStreetWalk();
             if (_mode == WallEditorMode.None || !InteriorDesignerUI.IsOpen) return;
             if (InteriorDesignerController.CurrentToolName != ToolName.None)
             {
@@ -382,6 +383,7 @@ namespace InsideWallEditor
 
         private void OnEditorOpen()
         {
+            CancelStreetWalk();
             try
             {
                 _designer = FindDesigner();
@@ -399,10 +401,17 @@ namespace InsideWallEditor
             SavePersistent();
         }
 
-        private void OnExitBuilding(Address unused)
+        private void OnExitBuilding(Address address)
         {
+            var walker = _streetWalker;
+            bool continueWalk = walker != null && address == _streetOrigin;
+            var destination = _streetDestination;
+            CancelStreetWalk();
             Deactivate(true);
             DetachBuilding();
+            if (continueWalk && !walker.NavigationDisabled && !VehicleHelper.IsInsideVehicle()
+                && walker.Character.navmeshAgent.isOnNavMesh)
+                walker.SetNewDestination(destination, false);
         }
 
         private void ProcessInput()
@@ -2114,6 +2123,7 @@ namespace InsideWallEditor
         {
             if (_disposed) return;
             _disposed = true;
+            CancelStreetWalk();
             _logger?.Info("[InsideWallEditor] runtime disposing; blueprint creator="+_blueprintCreator+" scene="+gameObject.scene.name);
             _designerServiceGuard?.Dispose();
             _designerServiceGuard = null;

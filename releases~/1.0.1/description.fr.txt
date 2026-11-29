@@ -1,0 +1,40 @@
+Créez une chambre séparée dans un studio ou repartez d’un terrain vide dans les Hamptons pour construire votre maison autour d’un nouvel escalier. Activez Inside Wall Editor, puis ouvrez [b]Construction[/b] dans l’éditeur intérieur en ville ou dans le créateur de blueprints du menu principal.
+
+[h2]Avant et après les travaux dans une maison T5[/h2]
+L’aperçu vert suit le pointeur pendant le tracé à 45°. Une porte battante traverse la cloison haute. Un demi-mur de 90 cm et un retour en diagonale avec tablette délimitent le salon tout en gardant la vue sur l’escalier.
+
+[img]https://raw.githubusercontent.com/capisoft-lib/BigAmbitions_InsideWallEditor/main/releases~/1.0.0/media/T5-diagonals/T5-angled-lounge-before-after.jpg[/img]
+
+[img]https://raw.githubusercontent.com/capisoft-lib/BigAmbitions_InsideWallEditor/main/releases~/1.0.0/media/T5-diagonals/T5-wall-options.jpg[/img]
+
+[img]https://raw.githubusercontent.com/capisoft-lib/BigAmbitions_InsideWallEditor/main/releases~/1.0.0/media/T5-diagonals/T5-diagonals-and-half-walls.gif[/img]
+[url=https://raw.githubusercontent.com/capisoft-lib/BigAmbitions_InsideWallEditor/main/releases~/1.0.0/media/T5-diagonals/T5-diagonals-and-half-walls.mp4]Télécharger la vidéo en jeu (MP4, 22 secondes)[/url]
+
+[h2]Murs, portes et fenêtres[/h2]
+[list]
+[*][b]Redessinez les pièces.[/b] Tracez des murs droits ou en diagonale à 45° sur une grille de 0,5 m. Maintenez Maj pendant le tracé pour dessiner une pièce rectangulaire. Choisissez une cloison pleine hauteur, un muret de 90 cm ou un muret avec tablette.
+[*][b]Reliez deux pièces.[/b] Posez un encadrement vide de 1 ou 2 m, une porte battante automatique de 1 m ou une double porte de 3 m dont les battants restent ouverts. Recliquez sur une porte pour inverser son orientation. Une porte de garage de 6 m se pose sur une portion de façade résidentielle dégagée de 3,5 ou 4,5 m de haut.
+[*][b]Changez les fenêtres.[/b] Sur les façades compatibles, choisissez une fenêtre classique, un modèle à six carreaux, une baie double, une fenêtre pleine hauteur ou une baie à traverse. Vous pouvez retourner une fenêtre ajoutée, changer son modèle ou la retirer pour reboucher l’ouverture. Les portes et fenêtres se posent aussi sur les murs en diagonale compatibles.
+[*][b]Réunissez deux pièces.[/b] Retirez des sections au pinceau de démolition, ou maintenez Ctrl en faisant glisser la souris pendant la construction. Maintenez Maj pour sélectionner un pan jusqu’aux angles, ou retirez toutes les cloisons intérieures du niveau en une action. En appartement, le périmètre et les parties communes restent protégés.
+[/list]
+
+[h2]Reconstruire une maison des Hamptons[/h2]
+[list]
+[*][b]Redessinez la maison.[/b] Retirez les façades, portes, fenêtres et escaliers d’origine. Les nouveaux murs extérieurs reprennent la finition de la façade. Vous pouvez retirer les murs et le mobilier vendable d’un niveau, raser un étage ou vider toute la parcelle pour retrouver un terrain en herbe. La piscine et les aménagements extérieurs fixes restent en place.
+[*][b]Posez les planchers.[/b] Tracez des rectangles de dalles de 1 × 1 m au rez-de-chaussée ou à l’étage, même si le niveau est vide. Retirez des dalles, ouvrez une trémie dans le plancher supérieur ou rebouchez-la. La maison conserve les niveaux prévus par le jeu.
+[*][b]Composez votre escalier.[/b] Posez un escalier avec palier intégré ou un escalier droit de 1, 1,5, 2 ou 3 m de large. L’escalier ouvre automatiquement sa trémie. Ajoutez des paliers indépendants de 2 × 2 m, réglez leur hauteur par pas de 25 cm et bordez le vide de garde-corps de 2 m. Choisissez du bois, du métal ou du verre pour les rampes des escaliers droits et les garde-corps indépendants.
+[*][b]Organisez les livraisons.[/b] Déplacez et orientez la zone de livraison ainsi que le point de prise et de retour du diable au rez-de-chaussée. La zone de livraison conserve son contenu.
+[/list]
+
+[h2]Revêtements et blueprints[/h2]
+Utilisez les outils du jeu pour habiller les faces des murs, les sols, les tablettes, les marches et les paliers. Avec Maj + clic, peignez une face de mur jusqu’aux angles ou appliquez un sol à toute une pièce. Les revêtements suivent les nouvelles cloisons, même en diagonale. La construction est gratuite, les revêtements suivent les tarifs du jeu et vous pouvez annuler ou rétablir vos modifications.
+
+Enregistrez sous un nouveau nom pour garder votre blueprint d’origine. Pour partager le plan, les autres joueurs doivent activer le mod et choisir un bâtiment de même taille et de même variante. Les terrains vides facultatifs (Empty_T1_Clean à Empty_T16_Clean) sont des blueprints distincts. Sans le mod, le jeu signale la dépendance manquante et charge la maison d’origine si vous continuez. Activez le mod et rouvrez le blueprint original pour retrouver le terrain vide.
+
+Depuis la rue, la ville affiche la façade d’origine. Depuis une villa modifiée des Hamptons, cliquez une fois dans la rue pour que votre personnage franchisse le portail et rejoigne le point choisi. Le service de décoration intérieure du jeu est indisponible dans les propriétés dont le plan est modifié.
+
+Interface en français et en anglais. Testé avec le build 3682 de Big Ambitions.
+
+Retrouvez le code source d’Inside Wall Editor sur [url=https://github.com/capisoft-lib/BigAmbitions_InsideWallEditor]GitHub[/url].
+
+Si vous aimez construire avec cet éditeur et souhaitez soutenir mon travail, vous pouvez [url=https://buymeacoffee.com/capitaine]m’offrir un café[/url]. Merci !
