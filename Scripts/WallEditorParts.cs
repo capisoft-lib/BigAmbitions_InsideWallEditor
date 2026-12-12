@@ -109,6 +109,13 @@ namespace InsideWallEditor
                 bool upper=HasUpperFloor(part.level+1);
                 if(!upper){reason=WallEditorText.Get("insidewalleditor_stairs_upper","A staircase requires an existing upper floor.");return false;}
                 var exit=_architecture.Parts.UpperExit(part);
+                var foot=_architecture.Parts.LowerExit(part);
+                if (_data.GetCells(_address).Any(c => c.kind != WallPieceKind.Door
+                    && (OccupiesPassage(c, exit) || OccupiesPassage(c, foot))))
+                {
+                    reason=PlacementFailureText(WallPlacementFailure.Access);
+                    return false;
+                }
                 if(_floorBoundaries?.SupportsAt(_anchor.TransformPoint(exit),part.level+1)!=true){
                     reason=WallEditorText.Get("insidewalleditor_stairs_exit_floor","Build a floor at the staircase's upper exit first.");return false;
                 }

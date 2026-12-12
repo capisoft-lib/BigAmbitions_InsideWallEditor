@@ -21,6 +21,7 @@
   "insidewalleditor_invalid": "This structure cannot be placed here.",
   "insidewalleditor_outside": "The wall would extend outside this interior.",
   "insidewalleditor_missing_floor": "A floor tile is required on both sides of an interior wall.",
+  "insidewalleditor_access": "Keep the stairs clear and move your character away from the wall or doorway.",
   "insidewalleditor_blocked": "An existing wall or piece of furniture blocks this wall.",
   "insidewalleditor_too_long": "One gesture is limited to 64 metres of walls.",
   "insidewalleditor_runtime_error": "Wall construction stopped after an unexpected error. See Player.log.",

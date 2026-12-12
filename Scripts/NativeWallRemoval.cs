@@ -121,17 +121,17 @@ namespace InsideWallEditor
 
         internal void ConnectNavigation(Transform parent)
         {
-            if (!_connectNavigation) return;
+            ClearPassages();
+            if (!_connectNavigation || IsStaircase || Source == null || Source.meshFilter?.sharedMesh == null
+                || RemovedRoot == null || RemovedRoot.activeSelf || parent == null) return;
             // Native floors have pre-baked navigation around the original walls.
             // Bridge only floor-to-floor gaps whose physics path is now clear.
             var mesh = Source.meshFilter.sharedMesh.bounds;
-            _links = new GameObject("InsideWallEditor removed wall passages");
-            _links.transform.SetParent(parent, false);
-            ConnectAcross(mesh, false);
-            if (mesh.size.z > .35f) ConnectAcross(mesh, true);
+            ConnectAcross(parent, mesh, false);
+            if (mesh.size.z > .35f && !IsPerimeter(Source)) ConnectAcross(parent, mesh, true);
         }
 
-        private void ConnectAcross(Bounds mesh, bool alongZ)
+        private void ConnectAcross(Transform parent, Bounds mesh, bool alongZ)
         {
             int count = Mathf.Clamp(Mathf.CeilToInt(alongZ
                 ? mesh.size.z * Mathf.Abs(Source.transform.lossyScale.z)
@@ -145,12 +145,20 @@ namespace InsideWallEditor
                 Vector3 offset = alongZ ? Vector3.right * (mesh.extents.x + .65f) : Vector3.forward * (mesh.extents.z + .65f);
                 Vector3 a = Source.transform.TransformPoint(local - offset);
                 Vector3 b = Source.transform.TransformPoint(local + offset);
-                if (!NavMesh.SamplePosition(a, out var from, .45f, NavMesh.AllAreas)
-                    || !NavMesh.SamplePosition(b, out var to, .45f, NavMesh.AllAreas)
+                // OffMeshLink uses the default pedestrian agent. Sampling a nearby
+                // vehicle/sidewalk mesh can otherwise attach the link to the wrong side.
+                var filter = new NavMeshQueryFilter { agentTypeID = 0, areaMask = NavMesh.AllAreas };
+                if (!NavMesh.SamplePosition(a, out var from, .45f, filter)
+                    || !NavMesh.SamplePosition(b, out var to, .45f, filter)
                     || Mathf.Abs(from.position.y - a.y) > .25f || Mathf.Abs(to.position.y - b.y) > .25f
-                    || Vector3.Distance(from.position, to.position) < .5f
-                    || Physics.Linecast(from.position + Vector3.up, to.position + Vector3.up,
-                        Helpers.LayerHelper.wallsLayerMask, QueryTriggerInteraction.Ignore)) continue;
+                    || Mathf.Abs(from.position.y - to.position.y) > .25f
+                    || Vector3.Dot(to.position - from.position, (b - a).normalized) < .5f
+                    || !PassageIsClear(from.position, to.position)) continue;
+                if (_links == null)
+                {
+                    _links = new GameObject("InsideWallEditor removed wall passages");
+                    _links.transform.SetParent(parent, false);
+                }
                 var start = new GameObject("Start").transform; start.SetParent(_links.transform); start.position = from.position;
                 var end = new GameObject("End").transform; end.SetParent(_links.transform); end.position = to.position;
                 var link = start.gameObject.AddComponent<OffMeshLink>();
@@ -162,9 +170,33 @@ namespace InsideWallEditor
             }
         }
 
+        internal static bool PassageIsClear(Vector3 a, Vector3 b, Func<Collider, bool> ignore = null)
+        {
+            // Check the walker's volume. A ray at waist height misses counters
+            // and low sills, and can pass beside a jamb with no room to walk.
+            Vector3 direction = Vector3.ProjectOnPlane(b - a, Vector3.up);
+            if (direction.sqrMagnitude < .01f) return false;
+            var center = (a + b) * .5f;
+            center.y = Mathf.Max(a.y, b.y) + .95f;
+            int mask = Helpers.LayerHelper.wallsLayerMask | Helpers.LayerHelper.interactiveItemsAndOutlinedLayerMask;
+            var halfExtents = new Vector3(.16f, .84f, direction.magnitude * .5f);
+            var rotation = Quaternion.LookRotation(direction);
+            if (ignore == null)
+                return !Physics.CheckBox(center, halfExtents, rotation, mask, QueryTriggerInteraction.Ignore);
+            return Physics.OverlapBox(center, halfExtents, rotation, mask, QueryTriggerInteraction.Ignore).All(ignore);
+        }
+
+        private void ClearPassages()
+        {
+            if (_links == null) return;
+            _links.SetActive(false);
+            NativeArchitecture.Destroy(_links);
+            _links = null;
+        }
+
         internal void Restore()
         {
-            if (_links != null) { _links.SetActive(false); NativeArchitecture.Destroy(_links); }
+            ClearPassages();
             if (RemovedRoot != null) RemovedRoot.SetActive(_active);
             foreach(var state in _renderers)if(state.renderer!=null){state.renderer.forceRenderingOff=state.forced;state.renderer.enabled=state.enabled;}
             foreach (var state in _doors)

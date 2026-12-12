@@ -1,4 +1,4 @@
-# Inside Wall Editor 1.0.3 · shop preview
+# Inside Wall Editor 1.0.3 · shop and navigation preview
 
 [Français](releases~/1.0.0/README.fr.md) · [Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3847394987) · [Buy me a coffee](https://buymeacoffee.com/capitaine)
 
@@ -15,7 +15,7 @@ Inside Wall Editor adds a **Construction** toolbar to the Interior Designer and 
 
 ## Shops
 
-Open **Construction → Door → Move Door**. Click the leaf or frame of an interior door, then a clear partition of the same height on the same floor. The old opening fills in. Right-click to cancel, or use the designer’s Undo to reverse the entire move. To remove an original toilet door and its frame together, use the demolition tool.
+Open **Construction → Door → Move Door**. Click the leaf or frame of an interior door, then a clear partition of the same height on the same floor. Keep both approaches clear of furniture. The editor checks the doorway and fills in the old opening. Right-click to cancel, or use the designer’s Undo to reverse the entire move. To remove an original toilet door and its frame together, use the demolition tool.
 
 Use **Window → Move Window** for windows placed with the mod. Pick the window, then a plain exterior wall of the same height. Street entrances, shopfront assemblies and exit zones stay in place.
 

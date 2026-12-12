@@ -23,7 +23,7 @@ namespace InsideWallEditor
     [DefaultExecutionOrder(-100)]
     public sealed partial class WallEditorRuntime : MonoBehaviour
     {
-        private enum WallPlacementFailure { None, OutsideInterior, MissingFloor, Blocked, TooLong }
+        private enum WallPlacementFailure { None, OutsideInterior, MissingFloor, Blocked, Access, TooLong }
 
         internal static WallEditorRuntime Current { get; private set; }
         private IModLogger _logger;
@@ -112,6 +112,8 @@ namespace InsideWallEditor
         internal int AttachmentId { get; private set; }
         internal bool IsCurrentAttachment(int id) => AttachmentId == id && !_locked && !_disposed && AttachedRegistrationIsCurrent;
         private BuildingRegistration _attachedRegistration;
+        private Transform _failedAnchor;
+        private float _retryAttachmentAfter;
         private string _attachedSize;
         private int _attachedVersion;
         private bool AttachedRegistrationIsCurrent
@@ -261,7 +263,8 @@ namespace InsideWallEditor
             if (_blueprintCreator && !_creatorReady) return;
             if (!BuildingManager.IsInsideBuilding || !InstanceBehavior<BuildingManager>.IsInitialized)
             {
-                if (_anchor != null) DetachBuilding();
+                _failedAnchor = null;
+                if (_address != null) DetachBuilding();
                 return;
             }
             var manager = InstanceBehavior<BuildingManager>.Instance;
@@ -274,6 +277,8 @@ namespace InsideWallEditor
             try { address = _blueprintCreator ? BlueprintAddress : WallAddress.Create(manager.buildingRegistration.StreetName, manager.buildingRegistration.StreetNumber); }
             catch { return; }
             if (_anchor == anchor && _address == address && AttachedRegistrationIsCurrent) return;
+            if (_failedAnchor == anchor && Time.realtimeSinceStartup < _retryAttachmentAfter) return;
+            _failedAnchor = null;
             DetachBuilding();
             AttachBuilding(anchor, address);
         }
@@ -318,16 +323,21 @@ namespace InsideWallEditor
             }
             catch (Exception exception)
             {
+                _failedAnchor = anchor;
+                _retryAttachmentAfter = Time.realtimeSinceStartup + 5f;
                 Report(exception);
-                DetachBuilding();
+                // Never serialize the partially assembled room over the original design.
+                ReleaseBuilding(false);
             }
         }
 
-        private void DetachBuilding()
+        private void DetachBuilding() => ReleaseBuilding(true);
+
+        private void ReleaseBuilding(bool serialize)
         {
             CancelDrag();
             _houseNavigation?.Dispose();_houseNavigation=null;
-            if ((_elements.Count > 0 || _floorGeometry?.HasFragments == true || _wallPaintGeometry?.HasFragments==true) && AttachedRegistrationIsCurrent)
+            if (serialize && (_elements.Count > 0 || _floorGeometry?.HasFragments == true || _wallPaintGeometry?.HasFragments==true) && AttachedRegistrationIsCurrent)
             {
                 try { InstanceBehavior<BuildingManager>.Instance.SerializeInteriorDesign(); }
                 catch (Exception exception) { Report(exception); }
@@ -397,6 +407,7 @@ namespace InsideWallEditor
             CancelDrag();
             _mode = WallEditorMode.None;
             MovingWindows = false;
+            MovingDoors = false;
             _ui?.Hide();
             if (!editorClosing) MouseController.Reset();
         }
@@ -422,6 +433,8 @@ namespace InsideWallEditor
         {
             Deactivate(true);
             SavePersistent();
+            // Furniture may have moved after the last wall edit.
+            if (AttachedRegistrationIsCurrent && _structureRoot != null) RefreshPassages();
         }
 
         private void OnExitBuilding(Address address)
@@ -432,8 +445,8 @@ namespace InsideWallEditor
             CancelStreetWalk();
             Deactivate(true);
             DetachBuilding();
-            if (continueWalk && !walker.NavigationDisabled && !VehicleHelper.IsInsideVehicle()
-                && walker.Character.navmeshAgent.isOnNavMesh)
+            if (continueWalk && CanWalk(walker) && !VehicleHelper.IsInsideVehicle()
+                && walker.Character.navmeshAgent.agentTypeID == CityPedestrianAgent)
                 walker.SetNewDestination(destination, false);
         }
 
@@ -633,6 +646,9 @@ namespace InsideWallEditor
                 error=WallEditorText.Get("insidewalleditor_native_wall_protected","This wall is protected.");
             else if (selected.Any(HasMountedItem) || _eraseNativeWalls.Concat(_eraseWindowSurfaces).Any(HasNativeMountedItem))
                 error = WallEditorText.Get("insidewalleditor_wall_item_blocked", "Remove wall-mounted items before changing this section.");
+            else if (selected.Any(cell => cell.kind == WallPieceKind.Door && !_eraseWholeKeys.Contains(cell.Key)
+                && AccessPoints().Any(p => OccupiesPassage(cell, p))))
+                error = PlacementFailureText(WallPlacementFailure.Access);
             else if (selected.Any(cell => cell.kind != WallPieceKind.Wall && HasFurnitureInOpening(cell)))
                 error = WallEditorText.Get("insidewalleditor_furniture_blocked", "Move furniture away from this opening first.");
             var after = error == null ? BuildDemolitionBatch(staged.Where(c=>!_eraseWholeKeys.Contains(c.Key)), _eraseKeys) : null;
@@ -772,7 +788,11 @@ namespace InsideWallEditor
                 CancelDrag();
                 return;
             }
-            if (!_previewValid)
+            // Geometry, furniture or the player may have changed since the last
+            // pointer movement. The release must validate the current scene.
+            _mountedBoundsFrame = -1;
+            Physics.SyncTransforms();
+            if (_previewCells.Sum(cell => cell.Length) > 64 || !_previewCells.All(CanPlaceWall))
             {
                 WallCell rejected = null;
                 WallPlacementFailure failure = _previewCells.Sum(cell => cell.Length) > 64 ? WallPlacementFailure.TooLong : WallPlacementFailure.None;
@@ -1049,6 +1069,11 @@ namespace InsideWallEditor
             if (nativeSurface != null ? HasNativeMountedItem(nativeSurface) : HasMountedItem(cell))
             {
                 OpeningFailure("insidewalleditor_wall_item_blocked", "Remove wall-mounted items before changing this section.");
+                return false;
+            }
+            if (cell.kind == WallPieceKind.Door && AccessPoints().Any(p => OccupiesPassage(cell, p)))
+            {
+                _ui?.SetStatus(PlacementFailureText(WallPlacementFailure.Access), true);
                 return false;
             }
             if (!HasFurnitureInOpening(cell)) return true;
@@ -1557,6 +1582,11 @@ namespace InsideWallEditor
                     return IsInsideFloorFootprint(bounds, point) ? WallPlacementFailure.MissingFloor : WallPlacementFailure.OutsideInterior;
                 }
             }
+            if (AccessPoints().Any(point => OccupiesPassage(cell, point)))
+            {
+                _placementBlocker = "occupied passage";
+                return WallPlacementFailure.Access;
+            }
             // Exit triggers are deliberately absent from the physical-wall mask.
             // Preserve an approach corridor as well as the entrance itself.
             foreach (var zone in manager.exitZones ?? new List<ExitZone>())
@@ -1730,12 +1760,56 @@ namespace InsideWallEditor
                 "The wall would extend outside this interior."),
             WallPlacementFailure.MissingFloor => WallEditorText.Get("insidewalleditor_missing_floor",
                 "A floor tile is required on both sides of an interior wall."),
+            WallPlacementFailure.Access => WallEditorText.Get("insidewalleditor_access",
+                "Keep the stairs clear and move your character away from the wall or doorway."),
             WallPlacementFailure.Blocked => WallEditorText.Get("insidewalleditor_blocked",
                 "An existing wall or piece of furniture blocks this wall."),
             WallPlacementFailure.TooLong => WallEditorText.Get("insidewalleditor_too_long",
                 "A single wall drag is limited to 64 metres."),
             _ => WallEditorText.Get("insidewalleditor_invalid", "This structure cannot be placed here.")
         };
+
+        // All coordinates are in building space, including on rotated plots.
+        // Test a finite segment, not the bounding rectangle of a diagonal wall.
+        internal static bool OccupiesPassage(WallCell cell, Vector3 feet)
+        {
+            if (feet.y < cell.y - .35f || feet.y >= cell.y + cell.PhysicalHeight) return false;
+            var offset = feet - cell.Start;
+            offset.y = 0;
+            var direction = cell.Step.normalized;
+            float along = Mathf.Clamp(Vector3.Dot(offset, direction), 0, cell.Length);
+            float clearance = cell.wallVariant == WallVariant.CounterHeightWithTabletop
+                ? WallGeometry.CountertopDepth * .5f + .2f : .32f;
+            return (offset - direction * along).sqrMagnitude < clearance * clearance;
+        }
+
+        private IEnumerable<Vector3> AccessPoints(IEnumerable<BuildingPart> parts = null)
+        {
+            if (!_blueprintCreator && InstanceBehavior<GameManager>.IsInitialized)
+            {
+                var player = InstanceBehavior<GameManager>.Instance.playerController;
+                if (player != null) yield return _anchor.InverseTransformPoint(player.transform.position);
+            }
+            if (!IsHouse) yield break;
+            // Keep the immutable stair endpoints for the lifetime of the built
+            // hierarchy. Avoid cloning every floor tile for every preview cell.
+            if (parts == null && _stairAccess == null)
+                _stairAccess = StairAccess(_data.GetParts(_address)).ToArray();
+            foreach (var point in parts == null ? _stairAccess : StairAccess(parts))
+                yield return point;
+        }
+
+        private Vector3[] _stairAccess;
+
+        private IEnumerable<Vector3> StairAccess(IEnumerable<BuildingPart> parts)
+        {
+            foreach (var stair in parts)
+            {
+                if (stair.kind != BuildingPartKind.Staircase) continue;
+                yield return _architecture.Parts.LowerExit(stair);
+                yield return _architecture.Parts.UpperExit(stair);
+            }
+        }
 
         private bool HasFloor(Vector3 center, float baseWorldY)
         {
@@ -1787,7 +1861,16 @@ namespace InsideWallEditor
             var blocker = Physics.OverlapBox(center, new Vector3(opening.Length / 2f - .13f, openingHeight / 2 - .1f, .06f),
                 rotation, LayerHelper.wallsLayerMask, QueryTriggerInteraction.Ignore).FirstOrDefault(collider =>
                 !ReplacedCollider(collider, replacedKeys, replacedNative));
-            if (blocker == null) return false;
+            if (blocker == null)
+            {
+                if (opening.kind != WallPieceKind.Door || opening.doorVariant == DoorVariant.Garage) return false;
+                // Check the approach as well as the cut. In M1 a fixed open leaf
+                // can occupy the route even when the frame itself fits.
+                Vector3 foot = _anchor.TransformPoint(opening.Start + opening.Delta / 2);
+                Vector3 approach = rotation * Vector3.forward * .78f;
+                return !NativeWallRemoval.PassageIsClear(foot - approach, foot + approach,
+                    collider => ReplacedCollider(collider, replacedKeys, replacedNative));
+            }
             _logger?.Info("[InsideWallEditor] opening passage blocked: collider=" + blocker.name
                 + " mesh=" + (blocker.GetComponentInParent<InteriorElement>()?.meshFilter?.sharedMesh?.name ?? "none")
                 + " cell=" + opening.Key);
@@ -1900,15 +1983,28 @@ namespace InsideWallEditor
             var windowsBefore=_data.GetNativeWindows(address);
             var partsBefore=_data.GetParts(address);
             var clearedBefore=_data.GetClearedLevels(address);
+            // Undo and redo can run after the player moved into a previously
+            // open doorway. Only reject newly blocked points, never an old layout.
+            var next = cells as IList<WallCell> ?? cells.ToList();
+            var nextParts = parts as IList<BuildingPart> ?? parts?.ToList();
+            foreach (var point in AccessPoints(nextParts))
+            {
+                bool Blocked(WallCell c) => c.kind != WallPieceKind.Door && OccupiesPassage(c, point);
+                if (next.Any(Blocked) && !before.Any(Blocked))
+                {
+                    _ui?.SetStatus(PlacementFailureText(WallPlacementFailure.Access), true);
+                    return false;
+                }
+            }
             string oldRaw = null;
             if (!_blueprintCreator) SaveGameManager.Current?.modData?.TryGetValue(WallEditorSaveData.ModDataKey, out oldRaw);
             try
             {
                 if (_elements.Count > 0) InstanceBehavior<BuildingManager>.Instance.SerializeInteriorDesign();
-                _data.Replace(address, cells);
+                _data.Replace(address, next);
                 if (removedNativeWalls != null) _data.ReplaceRemovedNativeWalls(address, removedNativeWalls);
                 if(nativeWindows!=null)_data.ReplaceNativeWindows(address,nativeWindows);
-                if(parts!=null)_data.ReplaceParts(address,parts);
+                if(nextParts!=null)_data.ReplaceParts(address,nextParts);
                 if(clearedLevels!=null)_data.ReplaceClearedLevels(address,clearedLevels);
                 RestoreProtectedPerimeterEdits();
                 SavePersistent();
@@ -2010,7 +2106,8 @@ namespace InsideWallEditor
                     || garageDoorSources.Contains(source.UUID)))) {
                     var root=NativeWallRemoval.StaircaseRoot(source)??source.gameObject;
                     if(!_nativeRemovals.Any(r=>r.RemovedRoot==root))
-                        _nativeRemovals.Add(new NativeWallRemoval(source, !garageDoorSources.Contains(source.UUID)));
+                        _nativeRemovals.Add(new NativeWallRemoval(source, !garageDoorSources.Contains(source.UUID)
+                            && !perimeterWindows.Contains(source.UUID)));
                 }
                 else if (source != null)
                 {
@@ -2104,7 +2201,6 @@ namespace InsideWallEditor
             _wallGrids = new NativeWallGrids(_anchor, _elements);
             SyncNativeWallVisibility();
             Physics.SyncTransforms();
-            foreach (var removal in _nativeRemovals) removal.ConnectNavigation(_structureRoot.transform);
             long structureMs=rebuildClock.ElapsedMilliseconds;
             _houseClear?.Rebuild(cleared);
             var removedFloorRoots=_nativeRemovals.Where(r=>r.IsStaircase).Select(r=>r.RemovedRoot.transform)
@@ -2131,6 +2227,7 @@ namespace InsideWallEditor
                 _logger?.Info("[InsideWallEditor] house shadow proxies hidden="+_houseShadows.HiddenCount);
             }
             foreach(var pose in _data.GetAnchors(_address))ApplyAnchorPose(pose);
+            RefreshPassages();
             QueueShadowRefresh();
             if(_stairRepairs!=null)_logger?.Info("[InsideWallEditor] stair floor repair: hiddenLandingTiles="+_stairRepairs.HiddenLandings+" infillTiles="+_stairRepairs.Floors.Count);
             _logger?.Info("[InsideWallEditor] floor room boundaries updated: token=" + _addressToken
@@ -2142,6 +2239,7 @@ namespace InsideWallEditor
 
         private void RemoveRegisteredElements()
         {
+            _stairAccess = null;
             _selectionIndex=null;
             _eraseCellLookup=null;_mountedBoundsFrame=-1;
             _floorBoundaries?.Restore();
@@ -2152,6 +2250,15 @@ namespace InsideWallEditor
             _registeredSurfaces.Clear();
             _elements.Clear();
             if (_structureRoot != null) _structureRoot.SetActive(false);
+        }
+
+        private void RefreshPassages()
+        {
+            // A rebuilt house already includes the openings. Never bridge its old
+            // pre-baked gaps over new walls, stairs or a removed upper floor.
+            if (_nativeRemovals.Count == 0 || _houseNavigation?.HasCustomSurface == true) return;
+            Physics.SyncTransforms();
+            foreach (var removal in _nativeRemovals) removal.ConnectNavigation(_structureRoot.transform);
         }
 
         private void RestoreNativeWalls()
@@ -2329,21 +2436,46 @@ namespace InsideWallEditor
             return creator ? BlueprintAddress : WallAddress.Create(registration.StreetName, registration.StreetNumber);
         }
 
-        internal void ValidateBlueprintImport(string address, BlueprintStructurePayload payload)
+        private WallEditorSaveData StageBlueprint(string address, BlueprintStructurePayload payload)
         {
-            var staged = WallEditorSaveData.Read(_data.Write());
+            if (_disposed || _locked || _data == null)
+                throw new InvalidOperationException("InsideWallEditor blueprint context is unavailable.");
+            var staged = new WallEditorSaveData { buildings = _data.buildings.Select(record => record.Clone()).ToList() };
             payload.ApplyTo(staged, address);
             staged.Write();
+            return staged;
         }
+
+        internal void ValidateBlueprintImport(string address, BlueprintStructurePayload payload)
+            => StageBlueprint(address, payload);
 
         internal void ImportBlueprint(string address, BlueprintStructurePayload payload)
         {
-            payload.ApplyTo(_data, address);
-            SavePersistent();
-            if (_address == address && _anchor != null)
+            var staged = StageBlueprint(address, payload);
+            bool attached = _address == address && _anchor != null && AttachedRegistrationIsCurrent;
+            var previous = _data;
+            var paint = attached ? new Dictionary<string, SerializedInteriorDesign>(_paintHistory) : null;
+            try
             {
-                _paintHistory.Clear();
-                RebuildStructuresWithPaint(false);
+                _data = staged;
+                if (attached)
+                {
+                    _paintHistory.Clear();
+                    RebuildStructuresWithPaint(false);
+                }
+                SavePersistent();
+            }
+            catch
+            {
+                _data = previous;
+                if (attached)
+                {
+                    _paintHistory.Clear();
+                    foreach (var pair in paint) _paintHistory.Add(pair.Key, pair.Value);
+                    try { RebuildStructuresWithPaint(false); }
+                    catch (Exception rollback) { Report(rollback); _locked = true; }
+                }
+                throw;
             }
         }
 

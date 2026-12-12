@@ -272,10 +272,22 @@ namespace InsideWallEditor
             // Layouts also contain furniture; bound the whole file before parsing untrusted Workshop JSON.
             if (new FileInfo(path).Length > 64L * 1024 * 1024)
                 throw new InvalidOperationException("Blueprint layout exceeds the supported size.");
-            JObject root;
+            // This hook also runs on the game's entire business catalogue.
+            // Skip furniture without materialising a second copy of every layout.
+            Payloads.Remove(layout);
+            JToken token = null;
             using (var stream = File.OpenText(path))
-            using (var reader = new JsonTextReader(stream) { MaxDepth = 64 }) root = JObject.Load(reader);
-            var token = root[BlueprintStructurePayload.JsonField];
+            using (var reader = new JsonTextReader(stream) { MaxDepth = 64 })
+            {
+                while (reader.Read())
+                {
+                    if (reader.TokenType != JsonToken.PropertyName || reader.Depth != 1) continue;
+                    bool extension = (string)reader.Value == BlueprintStructurePayload.JsonField;
+                    if (!reader.Read()) throw new InvalidDataException("Incomplete blueprint property.");
+                    if (extension) token = JToken.ReadFrom(reader);
+                    else reader.Skip();
+                }
+            }
             if (token == null) return; // Older/plain blueprints remain native.
             string raw = token.ToString(Formatting.None);
             if (raw.Length > WallEditorSaveData.MaxJsonLength)
@@ -287,7 +299,6 @@ namespace InsideWallEditor
             });
             if (payload == null) throw new InvalidOperationException("Missing InsideWallEditor blueprint data.");
             payload.Validate(layout);
-            Payloads.Remove(layout);
             Payloads.Add(layout, payload);
         }
 
@@ -295,6 +306,7 @@ namespace InsideWallEditor
         {
             internal string Address;
             internal BlueprintStructurePayload Payload;
+            internal WallEditorRuntime Owner;
         }
 
         private static void BeforeInsert(BuildingRegistration buildingRegistration, ref BusinessLayoutSet layoutSet,
@@ -310,12 +322,13 @@ namespace InsideWallEditor
             string address = runtime.BlueprintTargetAddress(buildingRegistration, isBlueprintCreator);
             runtime.ValidateBlueprintImport(address, payload);
             layoutSet = payload.ForDestination(layoutSet, address);
-            __state = new ImportState { Address = address, Payload = payload };
+            __state = new ImportState { Address = address, Payload = payload, Owner = runtime };
         }
 
         private static void AfterInsert(ImportState __state)
         {
-            if (__state != null) WallEditorRuntime.Current.ImportBlueprint(__state.Address, __state.Payload);
+            if (__state?.Owner != null && __state.Owner == WallEditorRuntime.Current)
+                __state.Owner.ImportBlueprint(__state.Address, __state.Payload);
         }
 
         private static void BeforePreview() => WallEditorRuntime.Current?.ResetBlueprintPreview();

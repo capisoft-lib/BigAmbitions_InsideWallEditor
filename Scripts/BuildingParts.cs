@@ -78,14 +78,18 @@ namespace InsideWallEditor
                 :new Vector3(6.2f,part.rise+1,8.5f):part.kind==BuildingPartKind.Landing
             ?new Vector3(2,part.rise,2):new Vector3(2.1f,1.05f,.15f);
 
-        internal Vector3 UpperExit(BuildingPart part)
+        internal Vector3 UpperExit(BuildingPart part) => StairEnd(part, true);
+        internal Vector3 LowerExit(BuildingPart part) => StairEnd(part, false);
+
+        private Vector3 StairEnd(BuildingPart part, bool upper)
         {
             bool straight=part.stairShape==StairShape.Straight;var template=straight?_straightStairs:_stairs;
             var ramp=template.transform.Find(straight?"StairsFloor":"StairsFloors").GetComponent<MeshCollider>();
             var scale=straight?new Vector3(1,part.rise/3.5f,part.width/3.5f):new Vector3(1,part.rise/3.5f,1);
             var offset=straight?new Vector3(-3.0662f,0,.016621f*part.width/3.5f):new Vector3(3,0,4);
             var points=ramp.sharedMesh.vertices.Select(v=>part.Position+part.Rotation*(offset+Vector3.Scale(template.transform.InverseTransformPoint(ramp.transform.TransformPoint(v)),scale))).ToArray();
-            float top=points.Max(p=>p.y);var exits=points.Where(p=>p.y>=top-.02f).ToArray();
+            float y=upper ? points.Max(p=>p.y) : points.Min(p=>p.y);
+            var exits=points.Where(p=>Mathf.Abs(p.y-y)<=.02f).ToArray();
             return exits.Aggregate(Vector3.zero,(a,b)=>a+b)/exits.Length;
         }
 
@@ -297,6 +301,8 @@ namespace InsideWallEditor
         private NavMeshData _owned;
         private Mesh _plotGround;
         private string _signature;
+        internal bool HasCustomSurface => _owned != null;
+
         internal HouseNavigation(Transform anchor)
         {
             _surface=anchor.GetComponentInChildren<NavMeshSurface>(true);
@@ -305,9 +311,13 @@ namespace InsideWallEditor
         internal void Rebuild(Transform anchor,IEnumerable<BuildingPart> parts,IEnumerable<InteriorElement> floors,IEnumerable<string> removedStairs,
             IEnumerable<WallCell> walls=null,IEnumerable<string> removedWalls=null,IEnumerable<int> clearedLevels=null)
         {
-            var navigationParts=parts.Where(p=>p.kind!=BuildingPartKind.Railing).OrderBy(p=>p.id,StringComparer.Ordinal).ToArray();
+            var navigationParts=parts.OrderBy(p=>p.id,StringComparer.Ordinal).ToArray();
             var stairsRemoved=removedStairs.OrderBy(id=>id,StringComparer.Ordinal).ToArray();
-            if(navigationParts.Length==0&&stairsRemoved.Length==0){Restore();_signature=null;return;}
+            var cleared=(clearedLevels??Enumerable.Empty<int>()).OrderBy(l=>l).ToArray();
+            // A railing alone can carve the original surface. Once we bake floors,
+            // its colliders also enter the bake and must invalidate it on removal.
+            if(!navigationParts.Any(p=>p.kind!=BuildingPartKind.Railing) && stairsRemoved.Length==0
+                && !(_surface!=null && cleared.Any(l=>l>0))){Restore();_signature=null;return;}
             // Walls and stair geometry both change the bake. IDs alone leave an
             // obsolete path through a new wall, or omit a newly opened passage.
             // Serialize separate fields to avoid concatenation collisions, and
@@ -316,7 +326,7 @@ namespace InsideWallEditor
                 parts=navigationParts,removedStairs=stairsRemoved,
                 walls=(walls??Enumerable.Empty<WallCell>()).OrderBy(c=>c.Key,StringComparer.Ordinal).ToArray(),
                 removedWalls=(removedWalls??Enumerable.Empty<string>()).OrderBy(id=>id,StringComparer.Ordinal).ToArray(),
-                clearedLevels=(clearedLevels??Enumerable.Empty<int>()).OrderBy(l=>l).ToArray()
+                clearedLevels=cleared
             });
             if(signature==_signature)return;
             if(_surface==null)throw new InvalidOperationException("This house has no native navigation surface.");
@@ -326,20 +336,39 @@ namespace InsideWallEditor
             // Keep the ground reached from the property's entrances, including its
             // gaps around fences and pools. The editable storeys are baked below.
             if (_owned == null && _plotGround == null && _original != null
-                && anchor.GetComponent<CityHamptonsHouseController>() is CityHamptonsHouseController house)
+                && anchor.GetComponentInParent<CityHamptonsHouseController>(true) is CityHamptonsHouseController house
+                && house.entranceDoors != null)
                 _plotGround = ReadPlotGround(house);
             if (_plotGround != null)
                 sources.Add(new NavMeshBuildSource { shape=NavMeshBuildSourceShape.Mesh, sourceObject=_plotGround,
                     transform=Matrix4x4.TRS(_surface.transform.position, _surface.transform.rotation, Vector3.one) });
             foreach(var collider in anchor.GetComponentsInChildren<Collider>(true)) {
                 if(collider.isTrigger)continue;
-                var element=collider.GetComponentInParent<InteriorElement>();
+                var element=collider.GetComponentInParent<InteriorElement>(true);
+                // Old objects can survive until Unity finishes the frame. A hidden
+                // storey, in contrast, still owns its registered surfaces.
+                if (element != null && !string.IsNullOrEmpty(element.UUID)
+                    && element.UUID.StartsWith("insidewalleditor:", StringComparison.Ordinal))
+                {
+                    InteriorElementsHelper.InteriorElementsCache.TryGetValue(element.UUID, out var current);
+                    if (current != null ? current != element : !element.gameObject.activeInHierarchy) continue;
+                }
                 bool floor=element!=null&&floorSet.Contains(element);
                 var nativeStairs=NativeWallRemoval.StaircaseRoot(element);
                 bool wall=element!=null&&element.IsWall&&element.gameObject.activeSelf&&(nativeStairs==null||nativeStairs.activeSelf);
                 // Door selection boxes and placement grids can cover the entire aperture.
                 // Only the module's structural colliders belong in the wall bake.
-                if (wall && !((element.restOfColliders ?? Array.Empty<Collider>()).Contains(collider))) continue;
+                if (wall)
+                {
+                    if (element.restOfColliders?.Length > 0)
+                    {
+                        if (!element.restOfColliders.Contains(collider)) continue;
+                    }
+                    else if (!(collider is BoxCollider) || collider.gameObject != element.gameObject
+                        || !collider.enabled || element.doorController != null
+                        || element.GetComponentInParent<StructuralCellMarker>(true)?.Cell?.kind == WallPieceKind.Door)
+                        continue;
+                }
                 if(!floor&&!wall&&(!collider.enabled||!collider.gameObject.activeInHierarchy))continue;
                 if(element!=null&&element.IsFloor&&!floor&&collider.GetComponentInParent<BuildingPartMarker>()==null)continue;
                 if(element==null&&collider.GetComponentInParent<BuildingPartMarker>()==null)continue;
@@ -352,10 +381,16 @@ namespace InsideWallEditor
             }
             var bounds=new Bounds(_surface.transform.InverseTransformPoint(anchor.position),Vector3.one);
             if (_plotGround != null) bounds.Encapsulate(_plotGround.bounds);
-            foreach(var renderer in anchor.GetComponentsInChildren<Renderer>(true)) {
-                var b=renderer.bounds;
-                foreach(float x in new[]{-1f,1f})foreach(float y in new[]{-1f,1f})foreach(float z in new[]{-1f,1f})
-                    bounds.Encapsulate(_surface.transform.InverseTransformPoint(b.center+Vector3.Scale(b.extents,new Vector3(x,y,z))));
+            // Hidden renderers and selection meshes do not define the walkable plot.
+            var worldToBake = Matrix4x4.TRS(_surface.transform.position, _surface.transform.rotation, Vector3.one).inverse;
+            foreach (var source in sources)
+            {
+                var box = source.sourceObject is Mesh mesh ? mesh.bounds : new Bounds(Vector3.zero, source.size);
+                var toBake = worldToBake * source.transform;
+                for (int i = 0; i < 8; i++)
+                    bounds.Encapsulate(toBake.MultiplyPoint3x4(new Vector3(
+                        (i & 1) == 0 ? box.min.x : box.max.x, (i & 2) == 0 ? box.min.y : box.max.y,
+                        (i & 4) == 0 ? box.min.z : box.max.z)));
             }
             bounds.Expand(4);
             var settings=_surface.GetBuildSettings();settings.agentClimb=Mathf.Max(settings.agentClimb,.3f);
@@ -378,7 +413,7 @@ namespace InsideWallEditor
             var visited = new HashSet<PolygonId>();
             foreach (var door in house.entranceDoors)
             {
-                if (door.doorTransform == null) continue;
+                if (door == null || door.doorTransform == null) continue;
                 var seed = query.MapLocation(door.doorTransform.position, new Vector3(2,1,2), _surface.agentTypeID);
                 if (query.IsValid(seed.polygon)) queue.Enqueue(seed.polygon);
             }

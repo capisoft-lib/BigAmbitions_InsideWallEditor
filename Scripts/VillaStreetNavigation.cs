@@ -19,6 +19,13 @@ namespace InsideWallEditor
             internal Address Origin;
         }
 
+        private static bool CanWalk(PlayerController player)
+        {
+            if (player == null || player.Character == null || player.NavigationDisabled) return false;
+            var agent = player.Character.navmeshAgent;
+            return agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh;
+        }
+
         // Some Hamptons road meshes are interactive bridge entities. While indoors
         // MouseController dispatches the click to the entity instead of to the ground.
         internal bool ClickVillaRoad(ViewBlockingEntity road)
@@ -26,11 +33,13 @@ namespace InsideWallEditor
             if (road.gameObject.layer != LayerHelper.GroundLayerIndex || !Input.GetMouseButtonUp(0)
                 || CityMap.IsOpen || GameManager.HasInputSelected() || GameManager.IsAnyMiniGameActive()
                 || BigAmbitions.PlacementSystem.PlacementSystem.IsInPlacementMode) return false;
-            var ray = GameManager.GetMainCamera().ScreenPointToRay(Input.mousePosition);
+            var camera = GameManager.GetMainCamera();
+            if (camera == null) return false;
+            var ray = camera.ScreenPointToRay(Input.mousePosition);
             if (!Physics.Raycast(ray, out var hit, 800f, LayerHelper.mouseGroundMask)
                 || hit.transform != road.transform || EditedVillaOutside(hit.point) == null) return false;
             var player = InstanceBehavior<GameManager>.Instance.playerController;
-            if (player.NavigationDisabled || VehicleHelper.IsInsideVehicle()) return false;
+            if (!CanWalk(player) || VehicleHelper.IsInsideVehicle()) return false;
             player.SetNewDestination(hit.point, true);
             return true;
         }
@@ -41,7 +50,8 @@ namespace InsideWallEditor
                 || InteriorDesignerUI.IsOpen) return null;
             var manager = InstanceBehavior<BuildingManager>.Instance;
             if (!(manager.cityBuildingController is CityHamptonsHouseController house)
-                || !HasPlanChanges(manager.building.Address)) return null;
+                || house == null || house.hamptonsHouse == null || house.hamptonsHouse.plotBounds == null
+                || house.entranceDoors == null || house.building == null || !HasPlanChanges(manager.building.Address)) return null;
             var bounds = house.hamptonsHouse.plotBounds;
             var local = bounds.transform.InverseTransformPoint(destination);
             if (Mathf.Abs(local.x) <= bounds.size.x / 2 && Mathf.Abs(local.z) <= bounds.size.z / 2) return null;
@@ -51,10 +61,10 @@ namespace InsideWallEditor
         internal StreetWalk FindStreetWalk(PlayerController player, Vector3 destination)
         {
             var house = EditedVillaOutside(destination);
-            if (house == null || player.NavigationDisabled || VehicleHelper.IsInsideVehicle()) return null;
+            if (house == null || !CanWalk(player) || VehicleHelper.IsInsideVehicle()) return null;
             var bounds = house.hamptonsHouse.plotBounds;
             var agent = player.Character.navmeshAgent;
-            if (!agent.isOnNavMesh || agent.agentTypeID == CityPedestrianAgent) return null;
+            if (agent.agentTypeID == CityPedestrianAgent) return null;
             var city = new NavMeshQueryFilter { agentTypeID = CityPedestrianAgent, areaMask = agent.areaMask };
             if (!NavMesh.SamplePosition(destination, out var street, 3f, city)) return null;
             var path = new NavMeshPath();
@@ -62,7 +72,7 @@ namespace InsideWallEditor
             Vector3 waypoint = default;
             foreach (var entrance in house.entranceDoors)
             {
-                if (entrance.doorTransform == null) continue;
+                if (entrance == null || entrance.doorTransform == null) continue;
                 var gate = bounds.transform.InverseTransformPoint(entrance.doorTransform.position);
                 // Gate transforms can face along the fence. Use the nearest side of the rotated plot.
                 if (bounds.size.x / 2 - Mathf.Abs(gate.x) < bounds.size.z / 2 - Mathf.Abs(gate.z))
@@ -105,9 +115,13 @@ namespace InsideWallEditor
         private void CheckStreetWalk()
         {
             if (_streetWalker == null) return;
+            if (!BuildingManager.IsInsideBuilding || !AttachedRegistrationIsCurrent || !CanWalk(_streetWalker))
+            {
+                CancelStreetWalk();
+                return;
+            }
             var agent = _streetWalker.Character.navmeshAgent;
-            if (!BuildingManager.IsInsideBuilding || !AttachedRegistrationIsCurrent || _streetWalker.NavigationDisabled
-                || !agent.isOnNavMesh || (!agent.pathPending && !agent.hasPath))
+            if (!agent.pathPending && (!agent.hasPath || agent.pathStatus != NavMeshPathStatus.PathComplete))
                 CancelStreetWalk();
         }
 

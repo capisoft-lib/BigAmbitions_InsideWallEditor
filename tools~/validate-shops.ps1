@@ -25,11 +25,12 @@ $config = Get-Content -LiteralPath $asmdef -Raw | ConvertFrom-Json
 foreach ($ref in 'Newtonsoft.Json.dll','BigAmbitions.ModAPI.dll','BigAmbitions.Items.dll','BigAmbitions.PlacementSystem.dll') {
     if ($ref -notin $config.precompiledReferences) { $config.precompiledReferences += $ref }
 }
+if ('Unity.AI.Navigation' -notin $config.references) { $config.references += 'Unity.AI.Navigation' }
 $config | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $asmdef -Encoding utf8
 foreach ($lib in 'Unity.Animation.Rigging.dll','UnityUIExtensions.dll') {
     Copy-Item -LiteralPath "$Game/Big Ambitions_Data/Managed/$lib" -Destination $plugins
 }
-foreach ($fixture in 'ShopValidation.cs','ShopToolbarValidation.cs') {
+foreach ($fixture in 'ShopValidation.cs','ShopToolbarValidation.cs','NavigationValidation.cs') {
     Copy-Item -LiteralPath "$PSScriptRoot/$fixture" -Destination $editor
 }
 $label = if ($Baseline) { 'baseline' } else { 'shops' }
@@ -44,6 +45,15 @@ if ($LASTEXITCODE -ne 0) { throw "Shop validation failed. See $work/$label.log" 
 $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
 if ($result.failed -or !$result.passed -or $result.dllSha256 -ne (Get-FileHash -LiteralPath $Dll).Hash) {
     throw 'Shop report missing, failed or mismatched.'
+}
+if (!$Baseline) {
+    $navigation = Join-Path $Evidence 'navigation.json'
+    & unity --json run $project --timeout 360 -- -nographics -job-worker-count 3 -executeMethod NavigationValidation.Run -modDll $Dll -reviewReport $navigation -logFile "$work/navigation.log"
+    if ($LASTEXITCODE -ne 0) { throw "Navigation validation failed. See $work/navigation.log" }
+    $result = Get-Content -LiteralPath $navigation -Raw | ConvertFrom-Json
+    if ($result.failed -or !$result.passed -or $result.dllSha256 -ne (Get-FileHash -LiteralPath $Dll).Hash) {
+        throw 'Navigation report missing, failed or mismatched.'
+    }
 }
 if ($Style -and !$Baseline) {
     $Style = (Resolve-Path -LiteralPath $Style).Path

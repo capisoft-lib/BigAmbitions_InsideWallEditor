@@ -8,6 +8,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.AI;
 using BigAmbitions.InteriorDesigner;
 using BigAmbitions.InteriorDesigner.Tools;
 using Buildings.Indoors.InteriorDesign;
@@ -117,6 +118,79 @@ public static class ShopValidation
         }
     }
 
+    // Bake two unconnected strips in the coordinate system of the actual
+    // relocated door. The runtime alone has to bridge the old pre-baked gap.
+    private static void CheckPassage(string name, InteriorElement door)
+    {
+        var settings = NavMesh.GetSettingsByID(0);
+        settings.agentRadius = .15f;
+        settings.agentHeight = 1.8f;
+        settings.overrideVoxelSize = true;
+        settings.voxelSize = .04f;
+        var sources = new List<NavMeshBuildSource>();
+        foreach (float z in new[] { -.9f, .9f })
+            sources.Add(new NavMeshBuildSource
+            {
+                shape = NavMeshBuildSourceShape.Box,
+                size = new Vector3(1.4f, .1f, 1.4f),
+                transform = Matrix4x4.Translate(new Vector3(0, -.05f, z))
+            });
+        var nav = NavMeshBuilder.BuildNavMeshData(settings, sources, new Bounds(Vector3.zero, new Vector3(5, 6, 6)), Vector3.zero, Quaternion.identity);
+        Vector3 center = door.transform.TransformPoint(new Vector3(0, 0, -.5f));
+        Vector3 a = center + door.transform.forward * .9f, b = center - door.transform.forward * .9f;
+        var surfaces = Root.GetComponentsInChildren<Unity.AI.Navigation.NavMeshSurface>();
+        var instance = default(NavMeshDataInstance);
+        bool PathExists(Vector3 from, Vector3 to)
+        {
+            var path = new NavMeshPath();
+            return NavMesh.CalculatePath(from, to, NavMesh.AllAreas, path) && path.status == NavMeshPathStatus.PathComplete
+                && path.corners.All(point => Vector3.Distance(point, center) < 1.25f);
+        }
+        try
+        {
+            var filter = new NavMeshQueryFilter { agentTypeID = 0, areaMask = NavMesh.AllAreas };
+            bool sampleA = NavMesh.SamplePosition(a, out var aHit, .6f, filter);
+            bool sampleB = NavMesh.SamplePosition(b, out var bHit, .6f, filter);
+            bool Connected(Vector3 from, Vector3 to)
+            {
+                var path = new NavMeshPath();
+                return NavMesh.CalculatePath(from, to, filter, path) && path.status == NavMeshPathStatus.PathComplete;
+            }
+            Debug.Log("ROUTE " + name + " center=" + center + " surfaces=" + surfaces.Length + " exits=" + Manager.exitZones.Count);
+            Check(sampleA && sampleB && PathExists(aHit.position, bHit.position) && PathExists(bHit.position, aHit.position),
+                name + " both sides connected directly on the native floor");
+            Check(Manager.exitZones.Any(exit => NavMesh.SamplePosition(exit.transform.position, out var hit, 1.5f, filter)
+                && Connected(aHit.position, hit.position) && Connected(bHit.position, hit.position)),
+                name + " both sides reach a common store exit");
+            foreach (var s in surfaces) s.RemoveData();
+            Call(Runtime, "RefreshPassages");
+            instance = NavMesh.AddNavMeshData(nav, center, door.transform.rotation);
+            Check(!PathExists(a, b), name + " unbridged floor gap");
+            Call(Runtime, "RefreshPassages");
+            Check(PathExists(a, b) && PathExists(b, a), name + " relocated door has a two-way navigation path");
+            var blocker = new GameObject("Movable low counter");
+            try
+            {
+                int mask = Helpers.LayerHelper.interactiveItemsAndOutlinedLayerMask;
+                blocker.layer = Enumerable.Range(0, 32).First(i => (mask & (1 << i)) != 0);
+                blocker.transform.position = center + Vector3.up * .4f;
+                blocker.transform.rotation = door.transform.rotation;
+                blocker.AddComponent<BoxCollider>().size = new Vector3(.9f, .8f, .25f);
+                Call(Runtime, "RefreshPassages");
+                Check(!PathExists(a, b) && !PathExists(b, a), name + " furniture blocks relocated door in both directions");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(blocker); }
+            Call(Runtime, "RefreshPassages");
+            Check(PathExists(a, b) && PathExists(b, a), name + " moving furniture away restores passage");
+        }
+        finally
+        {
+            if (instance.valid) instance.Remove();
+            UnityEngine.Object.DestroyImmediate(nav);
+            foreach (var s in surfaces) s.AddData();
+        }
+    }
+
     static void Exercise(string name, bool baseline)
     {
         PrefabSize = "ba:buildingsize_" + name[0];
@@ -181,7 +255,31 @@ public static class ShopValidation
             Check(move != null && move.Do(), name + " move native door");
             Check(!leaf.gameObject.activeSelf && !frame.gameObject.activeSelf && Cells.Count(c => Kind(c) == "Door") == 1 && Cells.Any(c => Kind(c) == "Wall"), name + " old opening filled");
             Check(Dynamic.Count(e => e.doorController != null) == 1 && Dynamic.Any(e => MeshName(e) == "SM_Partition_1x4.5"), name + " real frame, leaf and new wall");
+            var placed = Dynamic.Single(e => e.doorController != null);
+            var threshold = placed.transform.TransformPoint(new Vector3(0, 0, -.5f));
+            var normal = placed.transform.forward;
+            CheckPassage(name, placed);
             Check(move.Undo() && leaf.gameObject.activeSelf && frame.gameObject.activeSelf && Cells.Length == 0, name + " undo native move");
+            Check(!Root.GetComponentsInChildren<OffMeshLink>().Any(), name + " no stale passage after undo");
+            var obstruction = new GameObject("Obstacle on approach");
+            try
+            {
+                int mask = Helpers.LayerHelper.interactiveItemsAndOutlinedLayerMask;
+                obstruction.layer = Enumerable.Range(0, 32).First(i => (mask & (1 << i)) != 0);
+                obstruction.AddComponent<BoxCollider>().size = Vector3.one * .25f;
+                foreach (float offset in new[] { -.65f, .65f })
+                {
+                    obstruction.transform.position = threshold + normal * offset + Vector3.up * .4f;
+                    Physics.SyncTransforms();
+                    Check(Plan(target, door, frame) == null && Cells.Length == 0,
+                        name + " low obstacle on approach " + offset + " prevents move");
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(obstruction);
+                Physics.SyncTransforms();
+            }
             Check(move.Do() && !leaf.gameObject.activeSelf, name + " redo native move");
             var added = Dynamic.Single(e => e.doorController != null);
             Call(Runtime, "ClickDoorMove", added, added.transform.position);
@@ -231,6 +329,19 @@ public static class ShopValidation
         Check(Cells.Count(c => Kind(c) == "Door") == 1 && Cells.Count(c => Kind(c) == "Window") == 1 && Dynamic.Count(e => e.doorController != null) == 1, name + " reopen blueprint");
         Check(Root.GetComponentsInChildren<MeshFilter>().Count(l => l.sharedMesh?.name == "InsideDoor" && !l.transform.IsChildOf(((GameObject)Get(Runtime, "_structureRoot")).transform)) == leaves.Length - 1, name + " no orphan on reload");
         Check(!moveDoor.Undo(), name + " stale undo rejected");
+        var prior = (string)Call(Data, "Write");
+        var malformed = JObject.FromObject(imported).ToObject(imported.GetType());
+        Set(((IEnumerable)Get(Get(malformed, "structure"), "cells")).Cast<object>().First(), "height", .1f);
+        bool rejected = false;
+        try { Call(Runtime, "ImportBlueprint", Address, malformed); }
+        catch (TargetInvocationException e) when (e.InnerException is InvalidOperationException) { rejected = true; }
+        Check(rejected && (string)Call(Data, "Write") == prior && Dynamic.Count(e => e.doorController != null) == 1,
+            name + " invalid blueprint leaves existing structure intact");
+        File.WriteAllText(path, "{\"Items\":[{\"InsideWallEditor\":{}}]}");
+        Static("BlueprintStructureBridge", "ReadExtension", path, loaded);
+        var table = T("BlueprintStructureBridge").GetField("Payloads", All).GetValue(null);
+        Check(!(bool)table.GetType().GetMethod("TryGetValue").Invoke(table, new object[] { loaded, null }),
+            name + " plain blueprint cannot inherit an old or nested extension");
     }
 
     public static void Run()

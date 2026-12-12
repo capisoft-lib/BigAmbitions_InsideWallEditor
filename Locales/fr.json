@@ -21,6 +21,7 @@
   "insidewalleditor_invalid": "Impossible de placer cette structure ici.",
   "insidewalleditor_outside": "Le mur dépasserait des limites de cet intérieur.",
   "insidewalleditor_missing_floor": "Une case de sol est nécessaire de chaque côté d'un mur intérieur.",
+  "insidewalleditor_access": "Dégagez les accès aux escaliers et éloignez votre personnage du mur ou de la porte.",
   "insidewalleditor_blocked": "Un mur existant ou un meuble bloque ce mur.",
   "insidewalleditor_too_long": "Un tracé est limité à 64 mètres de murs.",
   "insidewalleditor_runtime_error": "La construction a été arrêtée après une erreur inattendue. Consultez Player.log.",

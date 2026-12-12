@@ -176,6 +176,13 @@ namespace InsideWallEditor
                 &&e.elementRenderer!=null&&Overlap(LocalFloorBounds(e.elementRenderer.bounds))))return false;
             if(_data.GetParts(_address).Any(p=>(p.kind==BuildingPartKind.Staircase&&(p.level==level||p.level+1==level)
                 ||p.level==level&&(p.kind==BuildingPartKind.Landing||p.kind==BuildingPartKind.Railing))&&Overlap(PartBounds(p))))return false;
+            // A stair may end exactly at a tile edge, outside its visible bounds.
+            foreach (var stair in _data.GetParts(_address).Where(p => p.kind == BuildingPartKind.Staircase))
+            {
+                if (stair.level != level && stair.level + 1 != level) continue;
+                var end = stair.level == level ? _architecture.Parts.LowerExit(stair) : _architecture.Parts.UpperExit(stair);
+                if (Overlap(new Bounds(end, new Vector3(.64f, .1f, .64f)))) return false;
+            }
             var multi=InstanceBehavior<BuildingManager>.Instance.multipleHeightsBuildingController;
             foreach(var item in InstanceBehavior<BuildingManager>.Instance.allItemControllers??new List<ItemController>()) {
                 if(item==null||IsRegisteredAnchor(item)||(multi?.GetItemHeightIndex(item)??0)!=level)continue;
