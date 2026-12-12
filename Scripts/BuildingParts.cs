@@ -296,6 +296,22 @@ namespace InsideWallEditor
     // data on detach. No global NavMesh.RemoveAllNavMeshData call is allowed.
     internal sealed class HouseNavigation : IDisposable
     {
+        internal const float GateHeightTolerance = .65f;
+
+        internal static bool NearGate(Vector3 point, List<Vector3> gates)
+        {
+            if (gates == null) return false;
+            for (int i = 0; i < gates.Count; i++)
+            {
+                var delta = point - gates[i];
+                if (delta.x * delta.x + delta.z * delta.z <= 12f * 12f) return true;
+            }
+            return false;
+        }
+
+        private static bool KeepPlotVertex(Vector3 point, List<Vector3> gates)
+            => Mathf.Abs(point.y) <= .35f || (Mathf.Abs(point.y) <= GateHeightTolerance && NearGate(point, gates));
+
         private readonly NavMeshSurface _surface;
         private readonly NavMeshData _original;
         private NavMeshData _owned;
@@ -411,9 +427,11 @@ namespace InsideWallEditor
             using var neighbors = new NativeArray<PolygonId>(64, Allocator.Temp);
             var queue = new Queue<PolygonId>();
             var visited = new HashSet<PolygonId>();
+            var gates = new List<Vector3>();
             foreach (var door in house.entranceDoors)
             {
                 if (door == null || door.doorTransform == null) continue;
+                gates.Add(inverse.MultiplyPoint3x4(door.doorTransform.position));
                 var seed = query.MapLocation(door.doorTransform.position, new Vector3(2,1,2), _surface.agentTypeID);
                 if (query.IsValid(seed.polygon)) queue.Enqueue(seed.polygon);
             }
@@ -430,7 +448,7 @@ namespace InsideWallEditor
                 for (int i=0; i<count; i++)
                 {
                     var point = inverse.MultiplyPoint3x4(vertices[i]);
-                    if (Mathf.Abs(point.y) > .35f) break;
+                    if (!KeepPlotVertex(point, gates)) break;
                     points.Add(point);
                 }
                 if (points.Count - start != count) { points.RemoveRange(start,points.Count-start); continue; }

@@ -51,7 +51,7 @@ namespace InsideWallEditor
 
         internal bool AcceptSurface(int index, Vector3 offset, bool gateApproach)
         {
-            if (Mathf.Abs(offset.y) > (gateApproach ? .65f : .23f)
+            if (Mathf.Abs(offset.y) > (gateApproach ? HouseNavigation.GateHeightTolerance : .23f)
                 || offset.x * offset.x + offset.z * offset.z > .29f * .29f) return false;
             if (gateApproach)
             {

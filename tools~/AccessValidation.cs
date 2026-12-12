@@ -191,6 +191,10 @@ public static partial class ShopValidation
         var ramp = Instance("InteriorAccessMap",16,1,Vector3.zero,0);
         bool Sample(int index,Vector3 offset,bool gate) => (bool)Call(ramp,"AcceptSurface",index,offset,gate);
         var raised = Vector3.up*.51f;
+        var gates = new List<Vector3>{new Vector3(13.07f,-.16f,20.60f)};
+        bool Keep(Vector3 p) => (bool)Static("HouseNavigation","KeepPlotVertex",p,gates);
+        Check(Keep(new Vector3(13.25f,.51f,20.75f)),"floor rebuild preserves sloping T12 entrance");
+        Check(!Keep(raised) && !Keep(new Vector3(13.25f,3.5f,20.75f)),"no stair or upper floor copied into the yard");
         Check(!Sample(15,raised,false),"raised surface excluded away from a gate");
         Check(!Sample(15,raised+Vector3.right*.3f,true),"no horizontal snap across a wall at a gate");
         Check(!Sample(15,Vector3.up*.7f,true),"gate cannot reach another level");
