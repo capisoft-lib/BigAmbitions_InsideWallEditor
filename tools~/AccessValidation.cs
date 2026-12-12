@@ -188,6 +188,25 @@ public static partial class ShopValidation
 
     static void TestGraph()
     {
+        var ramp = Instance("InteriorAccessMap",16,1,Vector3.zero,0);
+        bool Sample(int index,Vector3 offset,bool gate) => (bool)Call(ramp,"AcceptSurface",index,offset,gate);
+        var raised = Vector3.up*.51f;
+        Check(!Sample(15,raised,false),"raised surface excluded away from a gate");
+        Check(!Sample(15,raised+Vector3.right*.3f,true),"no horizontal snap across a wall at a gate");
+        Check(!Sample(15,Vector3.up*.7f,true),"gate cannot reach another level");
+        for (int i=0;i<16;++i)
+        {
+            Check(Sample(i,raised*(i/15f),true),"driveway surface "+i);
+            if (i>0) Call(ramp,"Connect",i-1,i);
+        }
+        Call(ramp,"AddExit",new Vector3(7.5f,-.16f,0),2.5f);
+        Call(ramp,"Seal");
+        Check(Prop<int>(ramp,"Reached")==16,"route up the T12 driveway");
+        Check(Mathf.Abs(((Vector3)Call(ramp,"SurfacePoint",15)).y-.51f)<.001f
+            && ((Vector3)Call(ramp,"Point",15)).y==0,"arrows follow the ramp without moving the building plane");
+        Call(ramp,"Evaluate",Sequence("WallCell"),new List<Bounds>{new Bounds(new Vector3(5,0,0),Vector3.one)});
+        Check((bool)Call(ramp,"Traps",Vector3.zero),"blocked driveway still traps a resident");
+
         object Map(bool second)
         {
             var g=Instance("InteriorAccessMap",16,12,new Vector3(.25f,0,.25f),0);

@@ -60,7 +60,7 @@ if (!$Baseline) {
         if ("$version residential tools" -notin $result.checks) { throw "Missing building $version" }
     }
     $access = Join-Path $Evidence 'access.json'
-    & unity --json run $project --timeout 1200 -- -nographics -job-worker-count 3 -executeMethod AccessValidation.Run -modDll $Dll -nativeGame $Game -accessCases 'graph,a1,b1,f1,l1,n1,c2,t5,t16' -iterations 40 -shopReport $access -logFile "$work/access.log"
+    & unity --json run $project --timeout 1200 -- -nographics -job-worker-count 3 -executeMethod AccessValidation.Run -modDll $Dll -nativeGame $Game -accessCases 'graph,a1,b1,f1,l1,n1,c2,t5,t12,t16' -iterations 40 -shopReport $access -logFile "$work/access.log"
     if ($LASTEXITCODE -ne 0) { throw "Access validation failed. See $work/access.log" }
     $result = Get-Content -LiteralPath $access -Raw | ConvertFrom-Json
     if ($result.failed -or !$result.passed -or $result.dllSha256 -ne (Get-FileHash -LiteralPath $Dll).Hash) {

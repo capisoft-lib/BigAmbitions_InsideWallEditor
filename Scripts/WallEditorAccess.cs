@@ -145,9 +145,11 @@ namespace InsideWallEditor
                 Vector3 p = _anchor.InverseTransformPoint(zone.transform.position);
                 if (Mathf.Abs(p.y-y) < 1.8f) exits.Add(p);
             }
+            int firstGate = exits.Count;
             if (level == 0 && IsHouse && manager.cityBuildingController is CityHamptonsHouseController house && house.entranceDoors != null)
                 foreach (var gate in house.entranceDoors)
                     if (gate != null && gate.doorTransform != null) exits.Add(_anchor.InverseTransformPoint(gate.doorTransform.position));
+            int gateEnd = exits.Count;
             if (level > 0)
             {
                 foreach (var part in _data.GetParts(_address))
@@ -193,10 +195,19 @@ namespace InsideWallEditor
             int sampled = 0;
             for (int i=0;i<map.Count;i++)
             {
-                var world = _anchor.TransformPoint(map.Point(i));
-                if (!NavMesh.SamplePosition(world,out var hit,.29f,pedestrian) || Mathf.Abs(hit.position.y-world.y)>.23f) continue;
+                var point = map.Point(i);
+                var world = _anchor.TransformPoint(point);
+                // T12 rises by 51 cm at the street. Only sample higher near
+                // real plot gates, without widening the horizontal snap.
+                bool gateApproach = false;
+                for (int g = firstGate; g < gateEnd; g++)
+                {
+                    var delta = point - exits[g];
+                    if (delta.x * delta.x + delta.z * delta.z <= 12f * 12f) { gateApproach = true; break; }
+                }
+                if (!NavMesh.SamplePosition(world,out var hit,gateApproach ? .72f : .29f,pedestrian)
+                    || !map.AcceptSurface(i,hit.position-world,gateApproach)) continue;
                 positions[i] = hit.position;
-                map.Tiles[i] = 1;
                 sampled++;
             }
             bool fallback = sampled == 0 && _blueprintCreator && _floorBoundaries != null;

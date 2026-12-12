@@ -43,7 +43,7 @@ namespace InsideWallEditor
             for (int i=0;i<map.Count;i++)
             {
                 if (map.Tiles[i]==0) continue;
-                var p = map.Point(i) + Vector3.up*.067f;
+                var p = map.SurfacePoint(i) + Vector3.up*.067f;
                 if (map.Routes[i]==InteriorAccessMap.Unreachable && (all || map.Original[i]>=0))
                     Stroke(p-x-z,p+x+z,.065f,_blocked);
                 else if (all && map.Tiles[i]==2)
@@ -63,8 +63,8 @@ namespace InsideWallEditor
                 int previous = next;
                 next = map.Routes[previous];
                 if (next < 0 || next == previous) break;
-                Vector3 p = map.Point(previous)+Vector3.up*.08f;
-                Vector3 delta = map.Point(next) - map.Point(previous);
+                Vector3 p = map.SurfacePoint(previous)+Vector3.up*.08f;
+                Vector3 delta = map.SurfacePoint(next) - map.SurfacePoint(previous);
                 Vector3 d = delta.normalized*.12f;
                 Vector3 side = Vector3.Cross(Vector3.up,d);
                 int steps = Mathf.Max(1,Mathf.RoundToInt(delta.magnitude*2));

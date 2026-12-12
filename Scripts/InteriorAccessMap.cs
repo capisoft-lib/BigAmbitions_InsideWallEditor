@@ -14,6 +14,7 @@ namespace InsideWallEditor
         internal readonly Vector3 Origin;
         internal readonly byte[] Tiles; // 0 off the floor, 1 walkable, 2 real obstruction
         private readonly byte[] _edges;
+        private float[] _surfaceOffsets;
         private Bounds? _interior;
         internal void SetInterior(Bounds bounds)
         {
@@ -43,6 +44,23 @@ namespace InsideWallEditor
         }
 
         internal Vector3 Point(int index) => Origin + new Vector3(index % Width * Step, 0, index / Width * Step);
+
+        // Keep wall tests on the construction plane. The arrows follow the
+        // actual ramp instead of disappearing beneath the driveway.
+        internal Vector3 SurfacePoint(int index) => Point(index) + Vector3.up * (_surfaceOffsets?[index] ?? 0f);
+
+        internal bool AcceptSurface(int index, Vector3 offset, bool gateApproach)
+        {
+            if (Mathf.Abs(offset.y) > (gateApproach ? .65f : .23f)
+                || offset.x * offset.x + offset.z * offset.z > .29f * .29f) return false;
+            if (gateApproach)
+            {
+                _surfaceOffsets ??= new float[Count];
+                _surfaceOffsets[index] = offset.y;
+            }
+            Tiles[index] = 1;
+            return true;
+        }
         internal void Connect(int a, int b)
         {
             if (b == a + 1 && a / Width == b / Width) { _edges[a] |= 1; _edges[b] |= 2; }
