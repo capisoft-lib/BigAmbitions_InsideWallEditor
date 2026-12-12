@@ -56,6 +56,22 @@ namespace InsideWallEditor
         private static bool Equal(SerializedInteriorDesign a,SerializedInteriorDesign b)=>a.materials.Length==b.materials.Length
             &&a.materials.All(m=>b.materials.Any(n=>m.MaterialIndex==n.MaterialIndex&&m.MaterialID==n.MaterialID&&m.ColorIndex==n.ColorIndex));
 
+        // A slice may have fewer paintable submeshes than its original wall.
+        // Sending the entire record to InteriorElement.Deserialize also resets
+        // non-paintable slots, including the fixed exterior of shop windows.
+        internal static void RestorePaint(InteriorElement target, SerializedInteriorDesign paint)
+        {
+            if (paint?.materials == null) return;
+            foreach (var value in paint.materials)
+            {
+                if (string.IsNullOrEmpty(value.MaterialID) || value.MaterialIndex < 0
+                    || !target.materialData.Any(slot => slot != null && slot.materialIndex == value.MaterialIndex)
+                    || !InteriorElementsHelper.PresetsDictionary.TryGetValue(value.MaterialID, out var preset)
+                    || preset == null || preset.material == null) continue;
+                target.SetMaterialPreset(preset, value.MaterialIndex, value.ColorIndex);
+            }
+        }
+
         internal void Suspend(bool preserve)
         {
             if(!preserve)_paints.Clear();
@@ -123,7 +139,7 @@ namespace InsideWallEditor
                     else groups.Add(new Region{Low=low,High=high,Paint=paint});
                 }
                 _topology[e.UUID]=groups.Select(g=>Q(g.Low)).Concat(new[]{Q(groups[groups.Count-1].High)}).ToArray();
-                if(groups.Count==1){if(!Equal(e.Serialize(),groups[0].Paint))e.Deserialize(groups[0].Paint);continue;}
+                if(groups.Count==1){if(!Equal(e.Serialize(),groups[0].Paint))RestorePaint(e,groups[0].Paint);continue;}
                 var mask=UnityEngine.Object.Instantiate(original);mask.name=original.name;
                 foreach(int slot in slots)mask.SetTriangles(Array.Empty<int>(),slot,false);mask.bounds=original.bounds;
                 source.Mask=mask;_meshes.Add(mask);e.meshFilter.sharedMesh=mask;
@@ -147,7 +163,7 @@ namespace InsideWallEditor
                         wallNeighbors=new List<MaterialIndexData.NeighborInfo>()}).ToArray();
                     NativeArchitecture.Prepare(piece,Prefix(e)+Q(region.Low)+"_"+Q(region.High),NativeArchitecture.HeightLevel(e),e,NativeArchitecture.IsExterior(e));
                     var marker=go.AddComponent<NativeWallPaintPiece>();marker.Source=e;marker.Fraction=(region.High-region.Low)/Mathf.Max(.0001f,bounds.size.x);
-                    go.SetActive(true);NativeArchitecture.PaintDefaults(piece);piece.Deserialize(region.Paint);
+                    go.SetActive(true);NativeArchitecture.PaintDefaults(piece);RestorePaint(piece,region.Paint);
                     _registered.Register(piece);source.Pieces.Add((piece,region));
                 }
             }

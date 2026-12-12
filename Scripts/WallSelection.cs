@@ -12,7 +12,7 @@ namespace InsideWallEditor
         {
             internal readonly HashSet<InteriorElement> Members;
             internal readonly Dictionary<Collider,InteriorElement> Owners=new Dictionary<Collider,InteriorElement>();
-            internal readonly Dictionary<InteriorElement,DoorController[]> Doors=new Dictionary<InteriorElement,DoorController[]>();
+            internal readonly Dictionary<InteriorElement,MeshFilter[]> Doors=new Dictionary<InteriorElement,MeshFilter[]>();
             internal readonly Dictionary<Mesh,(Vector3[] vertices,int[] indices)> Meshes=new Dictionary<Mesh,(Vector3[],int[])>();
             private readonly Dictionary<int,InteriorElement[]> _levels;
             internal Index(IEnumerable<InteriorElement> elements){
@@ -21,7 +21,14 @@ namespace InsideWallEditor
                 foreach(var e in Members){
                     foreach(var c in e.restOfColliders??Array.Empty<Collider>())if(c!=null)Owners[c]=e;
                     if(e.wallPaintingCollider!=null)Owners[e.wallPaintingCollider]=e;
-                    if(e.IsWall)Doors[e]=e.GetComponentsInChildren<DoorController>(true).Concat(new[]{e.doorController}).Where(d=>d!=null).Distinct().ToArray();
+                    if (!e.IsWall) continue;
+                    var leaves = e.GetComponentsInChildren<DoorController>(true).Concat(new[] { e.doorController })
+                        .Where(d => d != null && d.doorModel != null).Select(d => d.doorModel.GetComponent<MeshFilter>())
+                        .Concat(NativeWallRemoval.LooseLeaves(e));
+                    if (NativeWallRemoval.IsInteriorDoor(e))
+                        leaves = leaves.Concat(e.GetComponentsInChildren<MeshFilter>(true).Where(f => f.sharedMesh != null
+                            && f.sharedMesh.name.StartsWith("SM_Doubledoor270", StringComparison.Ordinal)));
+                    Doors[e] = leaves.Where(f => f != null).Distinct().ToArray();
                 }
             }
             internal InteriorElement[] AtLevel(int level)=>_levels.TryGetValue(level,out var elements)?elements:Array.Empty<InteriorElement>();
@@ -92,11 +99,9 @@ namespace InsideWallEditor
             foreach (var wall in surfaces)
             {
                 if (!Selectable(wall, level)) continue;
-                foreach (var door in index.Doors[wall])
+                foreach (var filter in index.Doors[wall])
                 {
-                    if (!door.gameObject.activeInHierarchy || door.doorModel == null) continue;
-                    var filter = door.doorModel.GetComponent<MeshFilter>();
-                    if (filter?.sharedMesh == null || !filter.gameObject.activeInHierarchy) continue;
+                    if (filter == null || filter.sharedMesh == null || !filter.gameObject.activeInHierarchy) continue;
                     var localRay = new Ray(filter.transform.InverseTransformPoint(ray.origin),
                         filter.transform.InverseTransformVector(ray.direction).normalized);
                     if (!filter.sharedMesh.bounds.IntersectRay(localRay, out float distance)) continue;

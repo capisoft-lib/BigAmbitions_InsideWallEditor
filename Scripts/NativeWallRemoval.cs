@@ -34,6 +34,32 @@ namespace InsideWallEditor
                 || house;
         }
 
+        internal static bool IsInteriorDoor(InteriorElement source)
+        {
+            if (!CanRemove(source) || NativeArchitecture.IsExterior(source)) return false;
+            string mesh = source.meshFilter.sharedMesh.name;
+            return mesh.StartsWith("SM_Partition_Door_1x", StringComparison.Ordinal)
+                || mesh.StartsWith("SM_Partition_DoubleDoor_3x", StringComparison.Ordinal);
+        }
+
+        // Shop WC leaves are fixed-open siblings without a DoorController.
+        // Match their hinge in frame space, independent of swing and building rotation.
+        internal static IEnumerable<MeshFilter> LooseLeaves(InteriorElement frame)
+        {
+            if (!IsInteriorDoor(frame) || frame.doorController != null || frame.transform.parent == null
+                || !frame.meshFilter.sharedMesh.name.StartsWith("SM_Partition_Door_1x", StringComparison.Ordinal))
+                yield break;
+            foreach (Transform child in frame.transform.parent)
+            {
+                if (!child.TryGetComponent<MeshFilter>(out var filter) || filter.sharedMesh == null
+                    || filter.sharedMesh.name != "InsideDoor" || child.GetComponent<DoorController>() != null
+                    || child.GetComponent<InteriorElement>() != null) continue;
+                var hinge = frame.transform.InverseTransformPoint(child.position);
+                if (Mathf.Abs(hinge.y) < .06f && Mathf.Abs(hinge.z + .5f) < .1f
+                    && Mathf.Abs(Mathf.Abs(hinge.x) - .44f) < .09f) yield return filter;
+            }
+        }
+
         internal static bool IsPerimeter(InteriorElement source)
             => source?.meshFilter?.sharedMesh != null
                 && source.meshFilter.sharedMesh.name.StartsWith("SM_Perimeter_", StringComparison.Ordinal);
@@ -45,6 +71,11 @@ namespace InsideWallEditor
         internal static bool IsPlainModule(InteriorElement source)
         {
             if (source?.meshFilter?.sharedMesh == null) return false;
+            if (source.meshFilter.sharedMesh.name.StartsWith("SM_Partition_0.5x", StringComparison.Ordinal))
+            {
+                var half = source.meshFilter.sharedMesh.bounds.size;
+                return Mathf.Abs(half.x - .5f) <= .02f && half.z <= .2f;
+            }
             var match = Regex.Match(source.meshFilter.sharedMesh.name, @"^SM_(Partition|Perimeter)_(\d+)x");
             if (!match.Success || !int.TryParse(match.Groups[2].Value, out int width)) return false;
             var bounds = source.meshFilter.sharedMesh.bounds;
@@ -68,6 +99,11 @@ namespace InsideWallEditor
             _connectNavigation = connectNavigation;
             RemovedRoot = StaircaseRoot(source) ?? source.gameObject;
             _active = RemovedRoot.activeSelf;
+            foreach (var leaf in LooseLeaves(source))
+            {
+                _doors.Add((leaf.gameObject, leaf.gameObject.activeSelf));
+                leaf.gameObject.SetActive(false);
+            }
             foreach (var door in source.GetComponentsInChildren<DoorController>(true)
                 .Concat(new[] { source.doorController }).Where(door => door != null).Distinct())
             {

@@ -1,4 +1,4 @@
-# Inside Wall Editor 1.0.3
+# Inside Wall Editor 1.0.3 · shop preview
 
 [Français](releases~/1.0.0/README.fr.md) · [Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3847394987) · [Buy me a coffee](https://buymeacoffee.com/capitaine)
 
@@ -12,6 +12,14 @@ Inside Wall Editor adds a **Construction** toolbar to the Interior Designer and 
 2. Select **Construction**. Drag to draw a wall, or hold **Shift** and drag to outline a rectangular room. Walls snap to a 0.5 m grid and support 45° diagonals.
 3. Choose a doorway and click a compatible wall to place it. Use the game’s paint tool to finish each side. Construction is free. Painting uses the game’s usual prices.
 4. To share your layout, save the blueprint under a new name. Other players need the mod enabled and a building of the same size and variant.
+
+## Shops
+
+Open **Construction → Door → Move Door**. Click the leaf or frame of an interior door, then a clear partition of the same height on the same floor. The old opening fills in. Right-click to cancel, or use the designer’s Undo to reverse the entire move. To remove an original toilet door and its frame together, use the demolition tool.
+
+Use **Window → Move Window** for windows placed with the mod. Pick the window, then a plain exterior wall of the same height. Street entrances, shopfront assemblies and exit zones stay in place.
+
+**Magasins** — Dans **Construction → Porte → Déplacer la porte**, cliquez sur le battant ou le cadre, puis sur une cloison libre de même hauteur au même étage. L’ancienne ouverture se referme. Le clic droit annule la sélection. L’outil de démolition retire aussi le battant des toilettes. Pour les fenêtres posées avec le mod, utilisez **Fenêtre → Déplacer la fenêtre** et choisissez un mur extérieur compatible. Les entrées sur rue et les vitrines intégrées restent fixes.
 
 ## Apartments and houses
 
