@@ -1,0 +1,9 @@
+1.1.0 — Shop layouts, movable interior doors and route checks
+
+- Move an interior door in two clicks. The old opening closes automatically, and Undo reverses the move in one step.
+- Edit compatible shop partitions and move windows placed with the mod. Street entrances, built-in shopfronts and exit zones stay in place.
+- Press N in Construction to see routes to exits and stairs. Wall lengths and room dimensions appear as you draw.
+- Check for trapped occupants, blocked exits, occupied doorways and unsafe stair removal, including when undoing or redoing an edit.
+- Fixed shop toilet doors leaving a loose door leaf after demolition and old walls continuing to block movement.
+- Fixed missing routes at sloping Hamptons entrances, including after rebuilding floors.
+- Protected ceiling lights when editing the floor above and reset structural undo history after a successful blueprint import.

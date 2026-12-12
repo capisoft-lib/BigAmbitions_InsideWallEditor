@@ -1,10 +1,10 @@
-# Inside Wall Editor 1.0.3 · access and construction preview
+# Inside Wall Editor 1.1.0
 
-[Français](releases~/1.0.0/README.fr.md) · [Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3847394987) · [Buy me a coffee](https://buymeacoffee.com/capitaine)
+[Français](releases~/1.1.0/README.fr.md) · [Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3847394987) · [Buy me a coffee](https://buymeacoffee.com/capitaine)
 
-Inside Wall Editor adds a **Construction** toolbar to the Interior Designer and Blueprint Creator in *Big Ambitions*. Use it to divide an apartment into rooms or rebuild a Hamptons house from the ground floor up.
+Inside Wall Editor adds **Construction** to the Interior Designer and Blueprint Creator in *Big Ambitions*. Move the door to a shop's stockroom, divide an apartment into rooms or rebuild a Hamptons house. Press **N** to check how people can reach an exit or the stairs.
 
-![A rebuilt T1 house with a staircase and an open upper floor](releases~/1.0.0/gallery/02-two-storey-house.jpg)
+![Green arrows show a route out of a furnished shop after moving an interior door](releases~/1.1.0/shop-routes.png)
 
 ## Build your first room
 
@@ -19,17 +19,17 @@ Select **Routes** or press **N** in Construction, then point to the floor. Green
 
 Drag a wall to see its length, or hold **Shift** to see a room's dimensions. A red section indicates where placement fails. You can finish an empty room and add its door next. The editor checks for a blocked last exit and for people who would be trapped. It repeats these checks on Undo and Redo. Route previews use half-metre samples and depend on the available floor and navigation data. Verify tight passages after furnishing.
 
-**Trajets** — Dans Construction, appuyez sur **N** et survolez le sol. Les flèches vertes mènent à la sortie ou à l’escalier. Les croix rouges indiquent les obstacles détectés et les hachures signalent une zone sans accès. Sur le plan d’une maison sans portail, le trajet se termine en bordure de parcelle. Une pièce vide peut être fermée avant d’y ajouter une porte. Vérifiez les passages étroits après avoir posé les meubles.
-
 ## Shops
 
 Open **Construction → Door → Move Door**. Click the leaf or frame of an interior door, then a clear partition of the same height on the same floor. Keep both approaches clear of furniture. The editor checks the doorway and fills in the old opening. Right-click to cancel, or use the designer’s Undo to reverse the entire move. To remove an original toilet door and its frame together, use the demolition tool.
 
 Use **Window → Move Window** for windows placed with the mod. Pick the window, then a plain exterior wall of the same height. Street entrances, shopfront assemblies and exit zones stay in place.
 
-**Magasins** — Dans **Construction → Porte → Déplacer la porte**, cliquez sur le battant ou le cadre, puis sur une cloison libre de même hauteur au même étage. L’ancienne ouverture se referme. Le clic droit annule la sélection. L’outil de démolition retire aussi le battant des toilettes. Pour les fenêtres posées avec le mod, utilisez **Fenêtre → Déplacer la fenêtre** et choisissez un mur extérieur compatible. Les entrées sur rue et les vitrines intégrées restent fixes.
+If the move is refused, check both sides of the doorway, move any wall-mounted items and wait for people to leave the passage. For a busy shop, try the change after closing.
 
 ## Apartments and houses
+
+![A rebuilt T1 house with a staircase and an open upper floor](releases~/1.0.0/gallery/02-two-storey-house.jpg)
 
 In an **apartment**, you can add full-height partitions, half walls and countertops, fit doors, and change windows on compatible exterior walls. Hold **Ctrl** and drag to demolish wall sections. Apartment boundaries and shared hallways stay protected.
 
