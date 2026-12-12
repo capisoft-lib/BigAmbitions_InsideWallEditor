@@ -154,6 +154,7 @@
   "insidewalleditor_floor_outside": "Tracez dans les limites du terrain constructible. La piscine reste dégagée.",
   "insidewalleditor_floor_too_large": "Limitez chaque rectangle de plancher à 4 096 m².",
   "insidewalleditor_floor_opening_upper": "Les trémies se créent au premier étage.",
+  "insidewalleditor_ceiling_occupied": "Déplacez d’abord le luminaire suspendu au plafond du niveau inférieur.",
   "insidewalleditor_floor_occupied": "Retirez d’abord les murs, escaliers ou meubles portés par ce plancher.",
   "insidewalleditor_stairs_exit_floor": "Posez d’abord un plancher à l’arrivée de l’escalier."
 }

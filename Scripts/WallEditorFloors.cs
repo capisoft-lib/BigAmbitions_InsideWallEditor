@@ -185,7 +185,20 @@ namespace InsideWallEditor
             }
             var multi=InstanceBehavior<BuildingManager>.Instance.multipleHeightsBuildingController;
             foreach(var item in InstanceBehavior<BuildingManager>.Instance.allItemControllers??new List<ItemController>()) {
-                if(item==null||IsRegisteredAnchor(item)||(multi?.GetItemHeightIndex(item)??0)!=level)continue;
+                if (item == null || IsRegisteredAnchor(item)) continue;
+                var itemLevel = multi?.GetItemHeightIndex(item) ?? 0;
+                // Lights are assigned to the room below their supporting slab.
+                // Their mount, not the renderer (which can be hidden), determines support.
+                if (level == 1 && itemLevel == 0 && item.ItemInstance?.ItemCached?.snapToCeiling == true)
+                {
+                    var mount = _anchor.InverseTransformPoint(item.transform.position);
+                    if (OnSlab(mount, minX, minZ, maxX, maxZ))
+                    {
+                        reason = CeilingOccupied;
+                        return false;
+                    }
+                }
+                if (itemLevel != level) continue;
                 var renderers=item.GetComponentsInChildren<Renderer>(true);
                 if(renderers.Any(r=>Overlap(LocalFloorBounds(r.bounds))))return false;
             }
@@ -197,6 +210,46 @@ namespace InsideWallEditor
             }
             return true;
         }
+        private static string CeilingOccupied => WallEditorText.Get("insidewalleditor_ceiling_occupied",
+            "Move the ceiling fixture downstairs before changing its support.");
+
+        private static bool OnSlab(Vector3 point, int minX, int minZ, int maxX, int maxZ)
+            => point.x >= minX - .0001f && point.x <= maxX + 1.0001f
+                && point.z >= minZ - .0001f && point.z <= maxZ + 1.0001f;
+
+        // Undo, redo and clearing a storey may bypass the rectangle preview.
+        // Compare the old and new tiles and test only mounts losing support.
+        private bool RemovesCeilingSupport(IList<BuildingPart> before, IList<BuildingPart> after)
+        {
+            if (!IsHouse || after == null) return false;
+            var manager = InstanceBehavior<BuildingManager>.Instance;
+            var items = manager.allItemControllers;
+            if (items == null || items.Count == 0) return false;
+            var multi = manager.multipleHeightsBuildingController;
+            HashSet<(int x, int z)> removed = null;
+            foreach (var item in items)
+            {
+                if (item == null || item.ItemInstance?.ItemCached?.snapToCeiling != true
+                    || (multi?.GetItemHeightIndex(item) ?? 0) != 0) continue;
+                if (removed == null)
+                {
+                    IEnumerable<(int, int)> Tiles(IList<BuildingPart> parts, BuildingPartKind kind)
+                        => parts.Where(p => p.level == 1 && p.kind == kind)
+                            .Select(p => (Mathf.FloorToInt(p.x), Mathf.FloorToInt(p.z)));
+                    removed = new HashSet<(int, int)>(Tiles(before, BuildingPartKind.Floor));
+                    removed.ExceptWith(Tiles(after, BuildingPartKind.Floor));
+                    removed.UnionWith(Tiles(after, BuildingPartKind.FloorOpening)
+                        .Except(Tiles(before, BuildingPartKind.FloorOpening)));
+                    if (removed.Count == 0) return false;
+                }
+                var mount = _anchor.InverseTransformPoint(item.transform.position);
+                for (int x = Mathf.FloorToInt(mount.x - .0001f); x <= Mathf.FloorToInt(mount.x + .0001f); x++)
+                    for (int z = Mathf.FloorToInt(mount.z - .0001f); z <= Mathf.FloorToInt(mount.z + .0001f); z++)
+                        if (removed.Contains((x, z))) return true;
+            }
+            return false;
+        }
+
         private Bounds LocalFloorBounds(Bounds world) {
             var b=new Bounds(_anchor.InverseTransformPoint(world.center),Vector3.zero);
             foreach(float x in new[]{-1f,1f})foreach(float z in new[]{-1f,1f})b.Encapsulate(_anchor.InverseTransformPoint(world.center+Vector3.Scale(world.extents,new Vector3(x,0,z))));

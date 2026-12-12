@@ -15,7 +15,7 @@ using Buildings.Indoors.InteriorDesign;
 using BigAmbitions.InteriorDesigner.InteriorElements;
 using UnityEngine.AddressableAssets.ResourceLocators;
 
-public static class ShopValidation
+public static partial class ShopValidation
 {
     private const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
     private static Assembly Mod;
@@ -49,11 +49,11 @@ public static class ShopValidation
         var table = T("BlueprintStructureBridge").GetField("Payloads", All).GetValue(null); var args = new object[] { layout, null };
         Check((bool)table.GetType().GetMethod("TryGetValue").Invoke(table, args), "structural blueprint payload read and validated"); return args[1];
     }
-    private static void StartRuntime()
+    private static void StartRuntime(bool residential = false)
     {
         InteriorElementsHelper.InteriorElementsCache.Clear();
         Root = UnityEngine.Object.Instantiate(Prefab); Root.name = "Shop integration fixture";
-        var building = ScriptableObject.CreateInstance<Buildings.Building>(); building.BuildingSize = PrefabSize; building.BuildingVersion = PrefabVersion; building.BuildingType = "ba:buildingtype_retail";
+        var building = ScriptableObject.CreateInstance<Buildings.Building>(); building.BuildingSize = PrefabSize; building.BuildingVersion = PrefabVersion; building.BuildingType = residential ? "ba:buildingtype_residential" : "ba:buildingtype_retail";
         Manager.building = building; Manager.buildingRegistration = new BuildingRegistration { BuildingCached = building, RentedByPlayer = true };
         Manager.currentBuildingVersion = Root.transform; Manager.multipleHeightsBuildingController = Root.GetComponent<MultipleHeightsBuildingController>(); if (Manager.multipleHeightsBuildingController != null) Manager.multipleHeightsBuildingController.currentHeightIndex = 0;
         foreach (var e in Root.GetComponentsInChildren<InteriorElement>(true)) InteriorElementsHelper.InteriorElementsCache[e.UUID] = e;
@@ -344,7 +344,9 @@ public static class ShopValidation
             name + " plain blueprint cannot inherit an old or nested extension");
     }
 
-    public static void Run()
+    public static void Run() => RunFixtures("-shops", Exercise);
+
+    private static void RunFixtures(string selection, Action<string, bool> exercise)
     {
         var errors = new List<string>();
         var dll = Arg("-modDll");
@@ -355,9 +357,9 @@ public static class ShopValidation
             LoadNativeAssets();
             ManagerHost = new GameObject("Shop harness"); Manager = ManagerHost.AddComponent<BuildingManager>(); Manager.enabled = false;
             bool baseline = Environment.GetCommandLineArgs().Contains("-baseline");
-            foreach (string name in Arg("-shops").Split(','))
+            foreach (string name in Arg(selection).Split(','))
             {
-                try { Exercise(name, baseline); }
+                try { exercise(name, baseline); }
                 catch (Exception e) { errors.Add(name + " " + e); Debug.LogError(name + " " + e); }
                 finally { StopRuntime(); }
             }

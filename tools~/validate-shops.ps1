@@ -1,4 +1,5 @@
 # Use a dedicated, prepared native test project (validate-native.ps1 -PrepareOnly -HostPath ...).
+# Default coverage includes all apartment models and T1 through T16. No game launch.
 # For UI checks pass the output of capture-toolbar-style.py as -Style.
 [CmdletBinding()]
 param(
@@ -30,13 +31,13 @@ $config | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $asmdef -Encoding u
 foreach ($lib in 'Unity.Animation.Rigging.dll','UnityUIExtensions.dll') {
     Copy-Item -LiteralPath "$Game/Big Ambitions_Data/Managed/$lib" -Destination $plugins
 }
-foreach ($fixture in 'ShopValidation.cs','ShopToolbarValidation.cs','NavigationValidation.cs') {
+foreach ($fixture in 'ShopValidation.cs','ShopToolbarValidation.cs','NavigationValidation.cs','ResidentialValidation.cs') {
     Copy-Item -LiteralPath "$PSScriptRoot/$fixture" -Destination $editor
 }
 $label = if ($Baseline) { 'baseline' } else { 'shops' }
 $report = Join-Path $Evidence "$label.json"
 $work = Split-Path $project -Parent
-$arguments = @('-nographics','-executeMethod','ShopValidation.Run','-modDll',$Dll,
+$arguments = @('-nographics','-job-worker-count','3','-executeMethod','ShopValidation.Run','-modDll',$Dll,
     '-nativeGame',$Game,'-shopReport',$report,'-logFile',"$work/$label.log",'-shops','a1,a2,a3,c1,c2,m1,d2,j1')
 # Baseline asserts the reported orphan on the archived 1.0.3 package.
 if ($Baseline) { $arguments += '-baseline' }
@@ -47,6 +48,17 @@ if ($result.failed -or !$result.passed -or $result.dllSha256 -ne (Get-FileHash -
     throw 'Shop report missing, failed or mismatched.'
 }
 if (!$Baseline) {
+    $homes = Join-Path $Evidence 'homes.json'
+    $versions = (@('b1','f1','l1','n1') + @(1..16 | ForEach-Object { "t$_" })) -join ','
+    & unity --json run $project --timeout 1200 -- -nographics -job-worker-count 3 -executeMethod ResidentialValidation.Run -modDll $Dll -nativeGame $Game -homes $versions -shopReport $homes -logFile "$work/homes.log"
+    if ($LASTEXITCODE -ne 0) { throw "Residential validation failed. See $work/homes.log" }
+    $result = Get-Content -LiteralPath $homes -Raw | ConvertFrom-Json
+    if ($result.failed -or !$result.passed -or $result.dllSha256 -ne (Get-FileHash -LiteralPath $Dll).Hash) {
+        throw 'Residential report missing, failed or mismatched.'
+    }
+    foreach ($version in $versions.Split(',')) {
+        if ("$version residential tools" -notin $result.checks) { throw "Missing building $version" }
+    }
     $navigation = Join-Path $Evidence 'navigation.json'
     & unity --json run $project --timeout 360 -- -nographics -job-worker-count 3 -executeMethod NavigationValidation.Run -modDll $Dll -reviewReport $navigation -logFile "$work/navigation.log"
     if ($LASTEXITCODE -ne 0) { throw "Navigation validation failed. See $work/navigation.log" }

@@ -109,6 +109,7 @@ namespace InsideWallEditor
         }
         internal void SetFloorTopology(Dictionary<string,int[]> topology)=>_floorTopologyOverride=topology;
         private InteriorElement[] _nativeElements;
+        private Dictionary<string, InteriorElement> _nativeByUuid;
         internal int AttachmentId { get; private set; }
         internal bool IsCurrentAttachment(int id) => AttachmentId == id && !_locked && !_disposed && AttachedRegistrationIsCurrent;
         private BuildingRegistration _attachedRegistration;
@@ -361,6 +362,7 @@ namespace InsideWallEditor
             DestroyMaterial(ref _previewBad);
             _wallTemplate = null;
             _nativeElements = null;
+            _nativeByUuid = null;
             _floorBuildGrid = null;
             _floorBuildSources = null;
             _paintHistory.Clear();
@@ -1034,7 +1036,7 @@ namespace InsideWallEditor
             if (legacy != null)
             {
                 string uuid = wall.GetComponentInParent<NativeWallSourceMarker>()?.SourceUuid;
-                var native = _nativeElements.FirstOrDefault(element => element != null && element.UUID == uuid);
+                var native = NativeElement(uuid);
                 cell = DescribeLegacyWindow(native);
             }
             if (cell?.kind != WallPieceKind.Window || cell.level != CurrentLevel)
@@ -1123,8 +1125,22 @@ namespace InsideWallEditor
             _ui?.SetStatus(WallEditorText.Ready);
         }
 
-        private InteriorElement NativeSource(WallCell cell)
-            => cell?.sourceUuid == null ? null : _nativeElements.FirstOrDefault(wall => wall != null && wall.UUID == cell.sourceUuid);
+        private InteriorElement NativeSource(WallCell cell) => NativeElement(cell?.sourceUuid);
+
+        private InteriorElement NativeElement(string id)
+        {
+            if (id == null || _nativeElements == null) return null;
+            // Keep the first native owner, as in the original hierarchy scan.
+            // A large house can have thousands of floor pieces for a few walls.
+            if (_nativeByUuid == null)
+            {
+                _nativeByUuid = new Dictionary<string, InteriorElement>(StringComparer.Ordinal);
+                foreach (var element in _nativeElements)
+                    if (element != null && element.UUID != null && !_nativeByUuid.ContainsKey(element.UUID))
+                        _nativeByUuid.Add(element.UUID, element);
+            }
+            return _nativeByUuid.TryGetValue(id, out var owner) && owner != null ? owner : null;
+        }
 
         private bool ExteriorCell(WallCell cell)
         {
@@ -1141,6 +1157,7 @@ namespace InsideWallEditor
         {
             var windows = cells.Where(cell => cell.kind == WallPieceKind.Window && ExteriorCell(cell)).ToArray();
             var result = new HashSet<string>(StringComparer.Ordinal);
+            if (windows.Length == 0) return result;
             foreach (var source in _nativeElements.Where(NativeWallRemoval.IsPerimeter))
             {
                 var sections = NativeSections(source, true, false);
@@ -1848,6 +1865,29 @@ namespace InsideWallEditor
             return false;
         }
 
+        private bool CanReplayDoorChanges(IList<WallCell> before, IList<WallCell> next)
+        {
+            // A history entry may be replayed after furniture or the player moved.
+            // Check only changed passages, including doors reverting to native walls.
+            if (!before.Any(c => c.kind == WallPieceKind.Door) && !next.Any(c => c.kind == WallPieceKind.Door)) return true;
+            var oldDoors = before.Where(c => c.kind == WallPieceKind.Door).ToArray();
+            var newDoors = next.Where(c => c.kind == WallPieceKind.Door).ToArray();
+            var oldKeys = new HashSet<(string, DoorVariant)>(oldDoors.Select(c => (c.Key, c.doorVariant)));
+            var newKeys = new HashSet<(string, DoorVariant)>(newDoors.Select(c => (c.Key, c.doorVariant)));
+            if (oldKeys.SetEquals(newKeys)) return true;
+            Physics.SyncTransforms();
+            _mountedBoundsFrame = -1;
+            foreach (var door in oldDoors)
+                if (!newKeys.Contains((door.Key, door.doorVariant)) && !CanCloseOpening(door, null)) return false;
+            foreach (var door in newDoors)
+                if (!oldKeys.Contains((door.Key, door.doorVariant)) && HasFurnitureInOpening(door))
+                {
+                    OpeningFailure("insidewalleditor_furniture_blocked", "Move furniture away from this opening first.");
+                    return false;
+                }
+            return true;
+        }
+
         private static bool ReplacedCollider(Collider collider, HashSet<string> keys, InteriorElement[] natives)
             => keys.Contains(collider.GetComponentInParent<StructuralCellMarker>()?.CellKey ?? "")
                 || (natives?.Any(wall => collider.transform.IsChildOf(wall.transform)
@@ -1987,6 +2027,12 @@ namespace InsideWallEditor
             // open doorway. Only reject newly blocked points, never an old layout.
             var next = cells as IList<WallCell> ?? cells.ToList();
             var nextParts = parts as IList<BuildingPart> ?? parts?.ToList();
+            if (!CanReplayDoorChanges(before, next)) return false;
+            if (RemovesCeilingSupport(partsBefore, nextParts))
+            {
+                _ui?.SetStatus(CeilingOccupied, true);
+                return false;
+            }
             foreach (var point in AccessPoints(nextParts))
             {
                 bool Blocked(WallCell c) => c.kind != WallPieceKind.Door && OccupiesPassage(c, point);
@@ -2099,13 +2145,16 @@ namespace InsideWallEditor
             SafeDestroy(_structureRoot);
             _structureRoot = new GameObject("InsideWallEditor structures " + _addressToken);
             _structureRoot.transform.SetParent(_anchor, false);
-            foreach (var id in _data.GetRemovedNativeWalls(_address))
+            var removedIds = _data.GetRemovedNativeWalls(_address);
+            var removedSet = new HashSet<string>(removedIds, StringComparer.Ordinal);
+            var removedRootsSeen = new HashSet<GameObject>();
+            foreach (var id in removedIds)
             {
-                var source = _nativeElements.FirstOrDefault(element => element != null && element.UUID == id);
+                var source = NativeElement(id);
                 if (CanRemoveNative(source) || (source != null && (perimeterWindows.Contains(source.UUID)
                     || garageDoorSources.Contains(source.UUID)))) {
                     var root=NativeWallRemoval.StaircaseRoot(source)??source.gameObject;
-                    if(!_nativeRemovals.Any(r=>r.RemovedRoot==root))
+                    if (removedRootsSeen.Add(root))
                         _nativeRemovals.Add(new NativeWallRemoval(source, !garageDoorSources.Contains(source.UUID)
                             && !perimeterWindows.Contains(source.UUID)));
                 }
@@ -2116,12 +2165,17 @@ namespace InsideWallEditor
                     _ui?.SetStatus(_compatibilityWarning, true);
                 }
             }
-            foreach (var cell in _data.GetCells(_address))
+            var levelTemplates = new Dictionary<int, InteriorElement>();
+            foreach (var cell in cells)
             {
-                var context = _nativeElements.FirstOrDefault(e => e.IsWall && NativeArchitecture.HeightLevel(e) == cell.level) ?? _wallTemplate;
+                if (!levelTemplates.TryGetValue(cell.level, out var context))
+                {
+                    context = _nativeElements.FirstOrDefault(e => e != null && e.IsWall && NativeArchitecture.HeightLevel(e) == cell.level) ?? _wallTemplate;
+                    levelTemplates.Add(cell.level, context);
+                }
                 var source = NativeSource(cell);
                 if (cell.sourceUuid != null && (source == null || !(NativeWallRemoval.IsPlainModule(source) || NativeWallRemoval.IsInteriorDoor(source))
-                    || !_data.GetRemovedNativeWalls(_address).Contains(cell.sourceUuid))) continue;
+                    || !removedSet.Contains(cell.sourceUuid))) continue;
                 var fitted = cell.Clone();
                 if (source != null)
                 {
@@ -2143,9 +2197,8 @@ namespace InsideWallEditor
             RebuildParts();
             foreach (var group in _data.GetNativeWindows(_address).GroupBy(window => window.sourceUuid, StringComparer.Ordinal))
             {
-                var source = _nativeElements
-                    .FirstOrDefault(element => element.UUID == group.Key);
-                if (source == null || _data.GetRemovedNativeWalls(_address).Contains(group.Key) || group.Count() != 1 || !WallGeometry.TryDescribeNativeWall(source, out _))
+                var source = NativeElement(group.Key);
+                if (source == null || removedSet.Contains(group.Key) || group.Count() != 1 || !WallGeometry.TryDescribeNativeWall(source, out _))
                 {
                     _logger?.Info("[InsideWallEditor] legacy native edit retained but not applied; no equivalent complete module. token=" + _addressToken
                         + " source=" + HashAddress(group.Key));
@@ -2187,7 +2240,7 @@ namespace InsideWallEditor
                 var cell = element.GetComponentInParent<StructuralCellMarker>()?.Cell;
                 var source = NativeSource(cell);
                 var legacy = element.GetComponentInParent<NativeWallSourceMarker>();
-                if (source == null && legacy != null) source = _nativeElements.FirstOrDefault(wall => wall.UUID == legacy.SourceUuid);
+                if (source == null && legacy != null) source = NativeElement(legacy.SourceUuid);
                 NativeArchitecture.CopyExteriorFinish(source, element);
                 var finish = element.GetComponent<NativeExteriorFinish>();
                 if (cell?.kind == WallPieceKind.Window && finish != null)
@@ -2457,6 +2510,7 @@ namespace InsideWallEditor
             var paint = attached ? new Dictionary<string, SerializedInteriorDesign>(_paintHistory) : null;
             try
             {
+                if (attached) CancelDrag();
                 _data = staged;
                 if (attached)
                 {
@@ -2464,6 +2518,10 @@ namespace InsideWallEditor
                     RebuildStructuresWithPaint(false);
                 }
                 SavePersistent();
+                // A same-room import replaces the layout without changing the
+                // native registration. Old undo snapshots now belong to another
+                // plan. Leave the history valid if staging or rebuilding failed.
+                if (attached) AttachmentId++;
             }
             catch
             {

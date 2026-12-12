@@ -1,4 +1,4 @@
-# Inside Wall Editor 1.0.3 · shop and navigation preview
+# Inside Wall Editor 1.0.3 · residential and shop preview
 
 [Français](releases~/1.0.0/README.fr.md) · [Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3847394987) · [Buy me a coffee](https://buymeacoffee.com/capitaine)
 
@@ -29,7 +29,9 @@ To move a window you placed with the mod, select **Move Window** in the Window t
 
 In a **Hamptons house**, you can move exterior walls, lay floor tiles on the ground and upper levels, and connect them with a staircase. Use the game's **Floor** tool to apply a finish to the new tiles on either level. Placing stairs cuts an opening in the floor above. You can also place landings and railings, move the delivery zone, and reposition the hand truck pickup point. The street view still shows the original house exterior.
 
-You can hang ceiling lights on the ground floor under the upper-floor tiles you build, including in an extension built in the garden.
+You can hang ceiling lights on the ground floor under the upper-floor tiles you build, including in a garden extension. Move the light before removing its support or cutting a stairwell there.
+
+If a piece of furniture blocks a doorway, move it away before retrying Undo or Redo. Loading another structural blueprint in the same room starts a new edit history. A rejected blueprint leaves the current history available.
 
 The sixteen **empty plot blueprints**, `Empty_T1_Clean` through `Empty_T16_Clean`, are available separately on the Workshop. With the mod enabled, each opens as a cleared plot with its pool and fixed outdoor features where present. If you open one without the mod, the game warns you about the missing dependency. Continuing loads the original house. Enable the mod and reopen the original blueprint to get the empty plot back.
 

@@ -43,7 +43,7 @@ namespace InsideWallEditor
         private Bounds _anchorPlot;
         private bool _anchorPlotReady;
         private string _anchorPreviewSignature;
-        private sealed class NativeAnchorMoveSnapshot {internal BuildingRegistration Registration;internal ItemController Target;internal string Address;internal List<BuildingAnchorPose> Before;}
+        private sealed class NativeAnchorMoveSnapshot {internal int Attachment;internal BuildingRegistration Registration;internal ItemController Target;internal string Address;internal List<BuildingAnchorPose> Before;}
         private readonly ConditionalWeakTable<HandRevertibleAction,NativeAnchorMoveSnapshot> _nativeAnchorMoves
             =new ConditionalWeakTable<HandRevertibleAction,NativeAnchorMoveSnapshot>();
 
@@ -112,18 +112,18 @@ namespace InsideWallEditor
 
         internal void RecordNativeAnchorMove(HandRevertibleAction action,int index,bool undo)
         {
-            if(index<0||index>=InteriorDesignerController.ItemControllersCache.Count)return;
+            if(action == null || !AttachedRegistrationIsCurrent || index<0||index>=InteriorDesignerController.ItemControllersCache.Count)return;
             var item=InteriorDesignerController.ItemControllersCache[index];
             if(!IsRegisteredAnchor(item)||!AnchorKind(item,out var kind))return;
             if(undo) {
-                if(!_nativeAnchorMoves.TryGetValue(action,out var previous)||previous.Address!=_address
+                if(!_nativeAnchorMoves.TryGetValue(action,out var previous)||!IsCurrentAttachment(previous.Attachment)||previous.Address!=_address
                     ||!ReferenceEquals(previous.Registration,_attachedRegistration)||previous.Target!=item)return;
                 _data.ReplaceAnchors(_address,previous.Before);SavePersistent();QueueShadowRefresh();
                 _logger?.Info("[InsideWallEditor] logistics native move undone: kind="+kind);
                 return;
             }
-            var snapshot=_nativeAnchorMoves.GetValue(action,_=>new NativeAnchorMoveSnapshot {Address=_address,Registration=_attachedRegistration,Target=item,Before=_data.GetAnchors(_address)});
-            if(snapshot.Address!=_address||!ReferenceEquals(snapshot.Registration,_attachedRegistration)||snapshot.Target!=item)return;
+            var snapshot=_nativeAnchorMoves.GetValue(action,_=>new NativeAnchorMoveSnapshot {Attachment=AttachmentId,Address=_address,Registration=_attachedRegistration,Target=item,Before=_data.GetAnchors(_address)});
+            if(!IsCurrentAttachment(snapshot.Attachment)||snapshot.Address!=_address||!ReferenceEquals(snapshot.Registration,_attachedRegistration)||snapshot.Target!=item)return;
             var position=action.newPosition;float worldYaw=action.newYRotation;
             var local=_anchor.InverseTransformPoint(position);
             var pose=new BuildingAnchorPose {kind=kind,x=local.x,y=local.y,z=local.z,
@@ -239,6 +239,8 @@ namespace InsideWallEditor
         internal bool ApplyAnchors(string address,IEnumerable<BuildingAnchorPose> poses,BuildingAnchorPose reset=null)
         {
             if(_disposed||_locked||address!=_address||!IsHouse||!AttachedRegistrationIsCurrent)return false;
+            RefreshAnchorTargets();
+            if (reset != null && !_anchorTargets.ContainsKey(reset.kind)) return false;
             var before=_data.GetAnchors(address);var oldPoses=_anchorTargets.ToDictionary(p=>p.Key,p=>Pose(p.Key,p.Value));
             try {
                 _data.ReplaceAnchors(address,poses);SavePersistent();
@@ -255,10 +257,11 @@ namespace InsideWallEditor
     internal sealed class AnchorMoveAction : IRevertibleAction
     {
         private readonly WallEditorRuntime _runtime;private readonly string _address;
+        private readonly int _attachment;
         private readonly List<BuildingAnchorPose> _before,_after;private readonly BuildingAnchorPose _initial;
         internal AnchorMoveAction(WallEditorRuntime runtime,string address,IEnumerable<BuildingAnchorPose> before,IEnumerable<BuildingAnchorPose> after,BuildingAnchorPose initial)
-        {_runtime=runtime;_address=address;_before=before.Select(p=>p.Clone()).ToList();_after=after.Select(p=>p.Clone()).ToList();_initial=initial.Clone();}
-        public bool Do()=>_runtime.ApplyAnchors(_address,_after);
-        public bool Undo()=>_runtime.ApplyAnchors(_address,_before,_initial);
+        {_runtime=runtime;_attachment=runtime.AttachmentId;_address=address;_before=before.Select(p=>p.Clone()).ToList();_after=after.Select(p=>p.Clone()).ToList();_initial=initial.Clone();}
+        public bool Do() => _runtime.IsCurrentAttachment(_attachment) && _runtime.ApplyAnchors(_address, _after);
+        public bool Undo() => _runtime.IsCurrentAttachment(_attachment) && _runtime.ApplyAnchors(_address, _before, _initial);
     }
 }

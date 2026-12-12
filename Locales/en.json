@@ -154,6 +154,7 @@
   "insidewalleditor_floor_outside": "Draw within the buildable ground area. The pool stays clear.",
   "insidewalleditor_floor_too_large": "Limit each floor rectangle to 4,096 square metres.",
   "insidewalleditor_floor_opening_upper": "Stairwells are created on the upper floor.",
+  "insidewalleditor_ceiling_occupied": "Move the ceiling fixture downstairs before changing its support.",
   "insidewalleditor_floor_occupied": "Remove the walls, staircases or furniture supported by this floor first.",
   "insidewalleditor_stairs_exit_floor": "Build a floor at the staircase’s upper exit first."
 }
