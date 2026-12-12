@@ -85,6 +85,7 @@ namespace InsideWallEditor
         private Button _toolbarButton;
         private Button _razeLevel,_clearPlot;
         private Text _status;
+        private GameObject _routesSelected;
         private Font _font;
         private Vector2 _cellSize;
         private float _barGap, _dividerWidth;
@@ -137,7 +138,7 @@ namespace InsideWallEditor
 
         private void BuildSubBars()
         {
-            _panel = Bar(_toolbarRoot.transform, "Construction tools", 7);
+            _panel = Bar(_toolbarRoot.transform, "Construction tools", 8);
             var modes = new[] { WallEditorMode.Wall, WallEditorMode.Door, WallEditorMode.Window, WallEditorMode.Floor, WallEditorMode.Structure, WallEditorMode.Logistics, WallEditorMode.Demolish };
             var glyphs = new[] { ConstructionGlyph.Kind.Wall, ConstructionGlyph.Kind.Door, ConstructionGlyph.Kind.Window, ConstructionGlyph.Kind.Floor, ConstructionGlyph.Kind.Stairs, ConstructionGlyph.Kind.MoveAnchor, ConstructionGlyph.Kind.Demolish };
             var titles = new[] { "insidewalleditor_wall", "insidewalleditor_door", "insidewalleditor_window", "insidewalleditor_floor", "insidewalleditor_structure", "insidewalleditor_logistics", "insidewalleditor_demolish" };
@@ -151,6 +152,10 @@ namespace InsideWallEditor
                 PositionCell(_buttons[mode], i);
                 if (i < modes.Length - 1) AddDivider(_panel.transform, i);
             }
+            AddDivider(_panel.transform, 6);
+            var routes = IconButton(_panel.transform, "Routes", ConstructionGlyph.Kind.Routes,
+                "insidewalleditor_routes", "insidewalleditor_routes_hint", _runtime.ToggleRoutes, out _routesSelected);
+            PositionCell(routes,7);
             _floorPicker=Bar(_panel.transform,"Floor tools",4);
             var floorKinds=new[]{FloorEditKind.Draw,FloorEditKind.Opening,FloorEditKind.Remove};
             var floorGlyphs=new[]{ConstructionGlyph.Kind.Floor,ConstructionGlyph.Kind.FloorOpening,ConstructionGlyph.Kind.Demolish};
@@ -399,6 +404,7 @@ namespace InsideWallEditor
             foreach (var pair in _selectedWallBackgrounds) pair.Value.SetActive(pair.Key == _runtime.SelectedWallVariant);
             foreach (var pair in _selectedDoorBackgrounds) pair.Value.SetActive(!_runtime.MovingDoors && pair.Key == _runtime.SelectedDoorVariant);
             _moveDoorSelected.SetActive(_runtime.MovingDoors);
+            _routesSelected.SetActive(_runtime.ShowRoutes);
             foreach (var pair in _selectedWindowBackgrounds)
                 pair.Value.SetActive(!_runtime.MovingWindows && pair.Key == _runtime.SelectedWindowVariant);
             _moveWindowSelected.SetActive(_runtime.MovingWindows);
@@ -432,9 +438,21 @@ namespace InsideWallEditor
                 if (pair.Value != null) pair.Value.SetActive(pair.Key == effectiveMode);
         }
 
+        internal void ShowMeasure(Vector3 start, Vector3 end, bool rectangle, float length)
+        {
+            string label = rectangle ? Mathf.Abs(end.x-start.x).ToString("0.#") + " × " + Mathf.Abs(end.z-start.z).ToString("0.#") + " m"
+                : length.ToString("0.##") + " m";
+            ShowNotice(label, false);
+        }
+
         internal void SetStatus(string text, bool error = false)
         {
             if (!error) { if (_notice != null) _notice.SetActive(false); return; }
+            ShowNotice(text,true);
+        }
+
+        private void ShowNotice(string text, bool error)
+        {
             if (_notice == null)
             {
                 _notice = Bar(_panel.transform, "Construction feedback", 4);
@@ -451,6 +469,11 @@ namespace InsideWallEditor
                 : _doorPicker.activeSelf ? _doorPicker.transform
                 : _windowPicker.activeSelf ? _windowPicker.transform
                 : _demolitionPicker.activeSelf?_demolitionPicker.transform:_panel.transform, false);
+            _status.color = error ? new Color(1f,.72f,.66f) : Color.white;
+            _status.alignment = error ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter;
+            _status.resizeTextForBestFit = true;
+            _status.resizeTextMinSize = 10;
+            _status.resizeTextMaxSize = Mathf.Max(12, Mathf.RoundToInt(_cellSize.y * (error ? .23f : .28f)));
             _status.text = text; _notice.SetActive(true); _noticeUntil = Time.unscaledTime + 4f;
         }
 
@@ -476,13 +499,20 @@ namespace InsideWallEditor
     {
         internal enum Kind { Build, Wall, Door, Demolish, Empty, Hinged, Double, Window,
             ArchedWindow, SixPaneWindow, BayWindow, TallWindow, TransomWindow, CounterWall, Countertop,
-            DemolitionBrush,DeleteInterior,DeleteAll, ThickWall, WideEmpty, Garage, Stairs, Landing, Railing, StairsLanding, MetalRailing, GlassRailing, MoveAnchor, HandTruck, DeliverySpot, RazeLevel, ClearPlot, Floor, FloorOpening, GroundLevel, UpperLevel, FloorFinish }
+            DemolitionBrush,DeleteInterior,DeleteAll, ThickWall, WideEmpty, Garage, Stairs, Landing, Railing, StairsLanding, MetalRailing, GlassRailing, MoveAnchor, HandTruck, DeliverySpot, RazeLevel, ClearPlot, Floor, FloorOpening, GroundLevel, UpperLevel, FloorFinish, Routes }
         internal Kind Symbol;
         private VertexHelper _mesh;
         protected override void OnPopulateMesh(VertexHelper mesh)
         {
             mesh.Clear(); _mesh = mesh;
-            if (Symbol == Kind.Build || Symbol == Kind.Wall)
+            if (Symbol == Kind.Routes)
+            {
+                Line(.12f,.18f,.32f,.18f); Line(.32f,.18f,.32f,.38f);
+                Line(.32f,.38f,.12f,.38f); Line(.12f,.38f,.12f,.18f);
+                Line(.32f,.28f,.68f,.28f); Line(.68f,.28f,.68f,.86f);
+                Line(.46f,.64f,.68f,.86f); Line(.90f,.64f,.68f,.86f);
+            }
+            else if (Symbol == Kind.Build || Symbol == Kind.Wall)
             {
                 Line(.14f,.2f,.14f,.76f); Line(.14f,.76f,.74f,.92f); Line(.74f,.92f,.74f,.36f);
                 Line(.74f,.36f,.14f,.2f); Line(.43f,.28f,.43f,.84f);

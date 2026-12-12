@@ -31,7 +31,7 @@ $config | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $asmdef -Encoding u
 foreach ($lib in 'Unity.Animation.Rigging.dll','UnityUIExtensions.dll') {
     Copy-Item -LiteralPath "$Game/Big Ambitions_Data/Managed/$lib" -Destination $plugins
 }
-foreach ($fixture in 'ShopValidation.cs','ShopToolbarValidation.cs','NavigationValidation.cs','ResidentialValidation.cs') {
+foreach ($fixture in 'ShopValidation.cs','ShopToolbarValidation.cs','NavigationValidation.cs','ResidentialValidation.cs','AccessValidation.cs') {
     Copy-Item -LiteralPath "$PSScriptRoot/$fixture" -Destination $editor
 }
 $label = if ($Baseline) { 'baseline' } else { 'shops' }
@@ -58,6 +58,13 @@ if (!$Baseline) {
     }
     foreach ($version in $versions.Split(',')) {
         if ("$version residential tools" -notin $result.checks) { throw "Missing building $version" }
+    }
+    $access = Join-Path $Evidence 'access.json'
+    & unity --json run $project --timeout 1200 -- -nographics -job-worker-count 3 -executeMethod AccessValidation.Run -modDll $Dll -nativeGame $Game -accessCases 'graph,a1,b1,f1,l1,n1,c2,t5,t16' -iterations 40 -shopReport $access -logFile "$work/access.log"
+    if ($LASTEXITCODE -ne 0) { throw "Access validation failed. See $work/access.log" }
+    $result = Get-Content -LiteralPath $access -Raw | ConvertFrom-Json
+    if ($result.failed -or !$result.passed -or $result.dllSha256 -ne (Get-FileHash -LiteralPath $Dll).Hash) {
+        throw 'Access report missing, failed or mismatched.'
     }
     $navigation = Join-Path $Evidence 'navigation.json'
     & unity --json run $project --timeout 360 -- -nographics -job-worker-count 3 -executeMethod NavigationValidation.Run -modDll $Dll -reviewReport $navigation -logFile "$work/navigation.log"

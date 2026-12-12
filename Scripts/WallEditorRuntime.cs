@@ -23,7 +23,7 @@ namespace InsideWallEditor
     [DefaultExecutionOrder(-100)]
     public sealed partial class WallEditorRuntime : MonoBehaviour
     {
-        private enum WallPlacementFailure { None, OutsideInterior, MissingFloor, Blocked, Access, TooLong }
+        private enum WallPlacementFailure { None, OutsideInterior, MissingFloor, Blocked, Access, TooLong, Exit }
 
         internal static WallEditorRuntime Current { get; private set; }
         private IModLogger _logger;
@@ -249,7 +249,13 @@ namespace InsideWallEditor
                 _ui?.SetStatus(WallEditorText.Hint(_mode));
                 return;
             }
-            try { ProcessInput(); }
+            try
+            {
+                if (keyboard != null && keyboard.nKey.wasPressedThisFrame && !GameManager.HasInputSelected())
+                    ToggleRoutes();
+                UpdateRouteCursor();
+                ProcessInput();
+            }
             catch (Exception exception)
             {
                 CancelDrag();
@@ -337,6 +343,11 @@ namespace InsideWallEditor
         private void ReleaseBuilding(bool serialize)
         {
             CancelDrag();
+            ResetAccess();
+            _drawing?.Dispose();
+            _drawing = null;
+            _wallHeights.Clear();
+            _nativeWalls = null;
             _houseNavigation?.Dispose();_houseNavigation=null;
             if (serialize && (_elements.Count > 0 || _floorGeometry?.HasFragments == true || _wallPaintGeometry?.HasFragments==true) && AttachedRegistrationIsCurrent)
             {
@@ -408,6 +419,8 @@ namespace InsideWallEditor
         {
             CancelDrag();
             _mode = WallEditorMode.None;
+            ShowRoutes = false;
+            ResetAccess();
             MovingWindows = false;
             MovingDoors = false;
             _ui?.Hide();
@@ -631,9 +644,9 @@ namespace InsideWallEditor
             if (before.Contains(wall.UUID)) return;
             var after = before.Concat(new[] { wall.UUID }).ToList();
             var cells = _data.GetCells(_address);
+            _ui?.SetStatus(WallEditorText.Ready);
             _designer.ExecuteRevertibleAction(new WallEditorAction(this, _address, cells, cells, before, after));
             _logger?.Info("[InsideWallEditor] native demolition requested mesh=" + wall.meshFilter.sharedMesh.name);
-            _ui?.SetStatus(WallEditorText.Ready);
         }
 
         private void CommitErasePreview()
@@ -661,8 +674,8 @@ namespace InsideWallEditor
             if(error==null)PreserveStagedNativePaint(after);
             CancelDrag();
             if (error != null) { _ui?.SetStatus(error, true); return; }
-            _designer.ExecuteRevertibleAction(new WallEditorAction(this, _address, before, after, removedBefore, removedAfter,windowsBefore,windowsAfter));
             _ui?.SetStatus(WallEditorText.Ready);
+            _designer.ExecuteRevertibleAction(new WallEditorAction(this, _address, before, after, removedBefore, removedAfter,windowsBefore,windowsAfter));
         }
 
         private bool TryFloorPoint(out Vector3 local, out float height, out int level)
@@ -686,11 +699,18 @@ namespace InsideWallEditor
             return true;
         }
 
+        private readonly Dictionary<int,float> _wallHeights = new Dictionary<int,float>();
+        private InteriorElement[] _nativeWalls;
+        private InteriorElement[] NativeWalls => _nativeWalls ??= (_nativeElements ?? Array.Empty<InteriorElement>())
+            .Where(e=>e != null && e.IsWall).ToArray();
+
         private float ResolveWallHeight(float floorWorldY)
         {
+            int key = Mathf.RoundToInt(floorWorldY * 10);
+            if (_wallHeights.TryGetValue(key, out var cached)) return cached;
             // Use the prevalent complete wall on this floor, not the tallest wall of the building.
-            return (_nativeElements ?? Array.Empty<InteriorElement>())
-                .Where(e => e.IsWall && e.elementRenderer != null
+            return _wallHeights[key] = NativeWalls
+                .Where(e => e != null && e.elementRenderer != null
                     && Mathf.Abs(e.elementRenderer.bounds.min.y - floorWorldY) < .25f)
                 .Select(e => e.elementRenderer.bounds.size.y).Where(h => Mathf.Abs(h - 3.5f) < .05f || Mathf.Abs(h - 4.5f) < .05f)
                 .GroupBy(h => h > 4 ? 4.5f : 3.5f).OrderByDescending(g => g.Count()).Select(g => g.Key).DefaultIfEmpty(3.5f).First();
@@ -705,14 +725,41 @@ namespace InsideWallEditor
             _previewCells.AddRange(_dragRectangle
                 ? BuildRoomPath(_dragStart, _dragEnd, _dragHeight, _dragLevel, SelectedWallVariant)
                 : BuildPath(_dragStart, _dragEnd, _dragHeight, _dragLevel, SelectedWallVariant));
-            if (_previewCells.Count == 0) return;
-            _previewValid = _previewCells.Sum(cell => cell.Length) <= 64 && _previewCells.All(CanPlaceWall);
+            _drawing?.Hide();
+            if (_previewCells.Count == 0) { _ui?.SetStatus(WallEditorText.Ready); return; }
+            var existing = _data.GetCells(_address);
+            var proposed = _previewCells.Where(c=>!IsCoveredByAddedWalls(c,existing) && !IsCoveredByNativeWall(c)).ToList();
+            var rejected = new HashSet<WallCell>();
+            var obstacles = new HashSet<Collider>();
+            float length = _previewCells.Sum(cell => cell.Length);
+            WallPlacementFailure firstFailure = length > 64 ? WallPlacementFailure.TooLong : WallPlacementFailure.None;
+            foreach (var cell in proposed)
+            {
+                var failure = InspectPlacement(cell,existing);
+                if (failure == WallPlacementFailure.None) continue;
+                rejected.Add(cell);
+                if (_placementCollider != null) obstacles.Add(_placementCollider);
+                if (firstFailure == WallPlacementFailure.None) firstFailure=failure;
+            }
+            _accessWarning = false;
+            if (firstFailure == WallPlacementFailure.None && proposed.Count != 0)
+            {
+                if (!AccessAllows(CachedAccess(_dragLevel),proposed,null,null,true)) firstFailure=WallPlacementFailure.Access;
+            }
+            _previewValid = firstFailure == WallPlacementFailure.None;
+            if (!_accessWarning)
+            {
+                if (!_previewValid) _ui?.SetStatus(PlacementFailureText(firstFailure),true);
+                else if (proposed.Count == 0)
+                    _ui?.SetStatus(WallEditorText.Get("insidewalleditor_existing", "Every selected cell already contains a wall."),true);
+                else _ui?.ShowMeasure(_dragStart,_dragEnd,_dragRectangle,length);
+            }
             _previewRoot = new GameObject("InsideWallEditor preview");
             _previewRoot.transform.SetParent(_anchor, false);
-            foreach (var cell in _previewCells)
+            foreach (var obstacle in obstacles) MarkBlocker(obstacle.bounds);
+            foreach (var cell in proposed)
             {
-                if (IsCoveredByAddedWalls(cell, _data.GetCells(_address))
-                    || IsCoveredByNativeWall(cell)) continue;
+                var tint = rejected.Contains(cell) || (rejected.Count == 0 && !_previewValid) ? _previewBad : _previewGood;
                 var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 cube.name = "Wall preview";
                 cube.transform.SetParent(_previewRoot.transform, false);
@@ -720,8 +767,13 @@ namespace InsideWallEditor
                 cube.transform.localRotation = Quaternion.Euler(0, cell.Yaw, 0);
                 cube.transform.localScale = new Vector3(cell.Length, cell.BodyHeight, cell.wallVariant==WallVariant.Exterior?.375f:WallGeometry.Thickness);
                 cube.layer = LayerHelper.IgnoreRaycastLayerIndex;
-                cube.GetComponent<Renderer>().sharedMaterial = _previewValid ? _previewGood : _previewBad;
-                SafeDestroy(cube.GetComponent<Collider>());
+                var view = cube.GetComponent<Renderer>();
+                view.sharedMaterial = tint;
+                view.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                view.receiveShadows = false;
+                var collider = cube.GetComponent<Collider>();
+                collider.enabled = false;
+                SafeDestroy(collider);
                 if (cell.wallVariant == WallVariant.CounterHeightWithTabletop)
                 {
                     var top = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -731,7 +783,7 @@ namespace InsideWallEditor
                     top.transform.localRotation = Quaternion.Euler(0, cell.Yaw, 0);
                     top.transform.localScale = WallGeometry.CountertopSize(cell);
                     top.layer = LayerHelper.IgnoreRaycastLayerIndex;
-                    top.GetComponent<Renderer>().sharedMaterial = _previewValid ? _previewGood : _previewBad;
+                    top.GetComponent<Renderer>().sharedMaterial = tint;
                     SafeDestroy(top.GetComponent<Collider>());
                 }
             }
@@ -794,18 +846,19 @@ namespace InsideWallEditor
             // pointer movement. The release must validate the current scene.
             _mountedBoundsFrame = -1;
             Physics.SyncTransforms();
-            if (_previewCells.Sum(cell => cell.Length) > 64 || !_previewCells.All(CanPlaceWall))
+            var before = _data.GetCells(_address);
+            WallCell rejected = null;
+            WallPlacementFailure failure = _previewCells.Sum(cell => cell.Length) > 64 ? WallPlacementFailure.TooLong : WallPlacementFailure.None;
+            if (failure == WallPlacementFailure.None)
             {
-                WallCell rejected = null;
-                WallPlacementFailure failure = _previewCells.Sum(cell => cell.Length) > 64 ? WallPlacementFailure.TooLong : WallPlacementFailure.None;
-                if (failure == WallPlacementFailure.None)
+                foreach (var cell in _previewCells)
                 {
-                    foreach (var cell in _previewCells)
-                    {
-                        failure = GetPlacementFailure(cell);
-                        if (failure != WallPlacementFailure.None) { rejected = cell; break; }
-                    }
+                    failure = InspectPlacement(cell,before);
+                    if (failure != WallPlacementFailure.None) { rejected = cell; break; }
                 }
+            }
+            if (failure != WallPlacementFailure.None)
+            {
                 _ui?.SetStatus(PlacementFailureText(failure), true);
                 _logger?.Info("[InsideWallEditor] wall placement rejected token=" + _addressToken
                     + " cell=" + (rejected == null ? "n/a" : rejected.Key) + " reason=" + failure
@@ -813,7 +866,6 @@ namespace InsideWallEditor
                 CancelDrag();
                 return;
             }
-            var before = _data.GetCells(_address);
             var nativeKeys = _previewCells.Where(IsCoveredByNativeWall).Select(cell => cell.Key);
             var after = BuildWallAdditionState(before, _previewCells, nativeKeys);
             int addedCount = after.Count - before.Count;
@@ -824,9 +876,8 @@ namespace InsideWallEditor
                 return;
             }
             CancelDrag();
-            _designer.ExecuteRevertibleAction(new WallEditorAction(this, _address, before, after));
-            _logger?.Info("[InsideWallEditor] wall placement committed token=" + _addressToken + " cells=" + addedCount);
             _ui?.SetStatus(WallEditorText.Ready);
+            _designer.ExecuteRevertibleAction(new WallEditorAction(this, _address, before, after));
         }
 
         internal static List<WallCell> BuildWallAdditionState(IEnumerable<WallCell> cells, IEnumerable<WallCell> planned,
@@ -1571,10 +1622,13 @@ namespace InsideWallEditor
 
         private bool CanPlaceWall(WallCell cell) => GetPlacementFailure(cell) == WallPlacementFailure.None;
 
-        private WallPlacementFailure GetPlacementFailure(WallCell cell)
+        private Collider _placementCollider;
+        private WallPlacementFailure GetPlacementFailure(WallCell cell) => InspectPlacement(cell, _data.GetCells(_address));
+
+        private WallPlacementFailure InspectPlacement(WallCell cell, List<WallCell> existingCells)
         {
             _placementBlocker = null;
-            var existingCells = _data.GetCells(_address);
+            _placementCollider = null;
             if (IsCoveredByAddedWalls(cell, existingCells)) return WallPlacementFailure.None;
             if (IsCoveredByNativeWall(cell)) return WallPlacementFailure.None;
             if (existingCells.Select(existing => AddedWallCoverage(cell, existing)).Any(range => range.y - range.x > .001f))
@@ -1609,7 +1663,7 @@ namespace InsideWallEditor
             foreach (var zone in manager.exitZones ?? new List<ExitZone>())
                 if (zone != null && zone.GetComponentsInChildren<Collider>(true).Any(c =>
                     { var b = c.bounds; b.Expand(.6f); return b.Intersects(CellWorldBounds(cell, .4f)); }))
-                { _placementBlocker = "exit corridor " + zone.name; return WallPlacementFailure.Blocked; }
+                { _placementBlocker = "exit corridor " + zone.name; return WallPlacementFailure.Exit; }
             Quaternion rotation = _anchor.rotation * Quaternion.Euler(0, cell.Yaw, 0);
             int mask = LayerHelper.wallsLayerMask | LayerHelper.interactiveItemsAndOutlinedLayerMask;
             float verticalInset = cell.IsFullHeight ? .12f : .02f;
@@ -1621,6 +1675,7 @@ namespace InsideWallEditor
                 if (collider == null) continue;
                 var nativeWall = collider.GetComponentInParent<InteriorElement>();
                 if (IsPerpendicularEndContact(cell, nativeWall)) continue;
+                _placementCollider = collider;
                 _placementBlocker = "collider=" + collider.name + " mesh=" + (nativeWall?.meshFilter?.sharedMesh?.name ?? "none");
                 return WallPlacementFailure.Blocked;
             }
@@ -1737,7 +1792,7 @@ namespace InsideWallEditor
         {
             if (_anchor == null) return false;
             var intervals = new List<Vector2>();
-            foreach (var wall in _nativeElements ?? Array.Empty<InteriorElement>())
+            foreach (var wall in NativeWalls)
             {
                 if (wall == null || !wall.gameObject.activeInHierarchy || !wall.IsWall
                     || wall.meshFilter?.sharedMesh == null || NativeArchitecture.HeightLevel(wall) != cell.level) continue;
@@ -1779,6 +1834,7 @@ namespace InsideWallEditor
                 "A floor tile is required on both sides of an interior wall."),
             WallPlacementFailure.Access => WallEditorText.Get("insidewalleditor_access",
                 "Keep the stairs clear and move your character away from the wall or doorway."),
+            WallPlacementFailure.Exit => WallEditorText.Get("insidewalleditor_exit_blocked", "Leave the exit and its approach clear."),
             WallPlacementFailure.Blocked => WallEditorText.Get("insidewalleditor_blocked",
                 "An existing wall or piece of furniture blocks this wall."),
             WallPlacementFailure.TooLong => WallEditorText.Get("insidewalleditor_too_long",
@@ -1944,6 +2000,8 @@ namespace InsideWallEditor
             _eraseWholeKeys.Clear();_eraseLegacyWindows.Clear();_eraseWindowSurfaces.Clear();
             _ui?.SetTemporaryDemolition(false);
             _previewCells.Clear();
+            _drawing?.Hide();
+            _lastRoutePoint = -2;
             SafeDestroy(_previewRoot);
             _previewRoot = null;
             HideStartHint();
@@ -1988,7 +2046,10 @@ namespace InsideWallEditor
             part.transform.SetParent(parent, false);
             part.transform.localScale = scale;
             part.layer = LayerHelper.IgnoreRaycastLayerIndex;
-            part.GetComponent<Renderer>().sharedMaterial = _previewGood;
+            var renderer = part.GetComponent<Renderer>();
+            renderer.sharedMaterial = _previewGood;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
             var collider = part.GetComponent<Collider>();
             if (collider != null)
             {
@@ -2028,6 +2089,8 @@ namespace InsideWallEditor
             var next = cells as IList<WallCell> ?? cells.ToList();
             var nextParts = parts as IList<BuildingPart> ?? parts?.ToList();
             if (!CanReplayDoorChanges(before, next)) return false;
+            if (!CanRemoveStairs(partsBefore,nextParts,removedBefore,removedNativeWalls)) return false;
+            if (clearedLevels == null && !CheckAccessChange(before,next,partsBefore,nextParts)) return false;
             if (RemovesCeilingSupport(partsBefore, nextParts))
             {
                 _ui?.SetStatus(CeilingOccupied, true);
@@ -2119,6 +2182,9 @@ namespace InsideWallEditor
         private void RebuildStructuresWithPaint(bool preservePaint)
         {
             if (_anchor == null || _wallTemplate == null || !AttachedRegistrationIsCurrent) return;
+            ResetAccess();
+            // Unity applies carving changes after the frame that moved the wall.
+            _navigationSettlesAt = Time.unscaledTime + .5f;
             var rebuildClock=System.Diagnostics.Stopwatch.StartNew();
             _selectionIndex=null;
             _eraseCellLookup=null;
@@ -2394,6 +2460,7 @@ namespace InsideWallEditor
             if (_blueprintCreator || SaveGameManager.Current == null) return;
             if (SaveGameManager.Current.modData == null) SaveGameManager.Current.modData = new Dictionary<string, string>();
             SaveGameManager.Current.modData[WallEditorSaveData.ModDataKey] = raw;
+            Debug.Log("[InsideWallEditor] save prepared buildings=" + _data.buildings.Count + " chars=" + raw.Length);
         }
 
         internal static string HashAddress(string address)

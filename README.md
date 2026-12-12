@@ -1,4 +1,4 @@
-# Inside Wall Editor 1.0.3 · residential and shop preview
+# Inside Wall Editor 1.0.3 · access and construction preview
 
 [Français](releases~/1.0.0/README.fr.md) · [Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3847394987) · [Buy me a coffee](https://buymeacoffee.com/capitaine)
 
@@ -12,6 +12,14 @@ Inside Wall Editor adds a **Construction** toolbar to the Interior Designer and 
 2. Select **Construction**. Drag to draw a wall, or hold **Shift** and drag to outline a rectangular room. Walls snap to a 0.5 m grid and support 45° diagonals.
 3. Choose a doorway and click a compatible wall to place it. Use the game’s paint tool to finish each side. Construction is free. Painting uses the game’s usual prices.
 4. To share your layout, save the blueprint under a new name. Other players need the mod enabled and a building of the same size and variant.
+
+## Check a route
+
+Select **Routes** or press **N** in Construction, then point to the floor. Green arrows lead to a usable exit or stair landing. Red crosses mark detected obstructions. Red hatching marks areas without a route. A detached house blueprint uses the edge of its plot as the destination.
+
+Drag a wall to see its length, or hold **Shift** to see a room's dimensions. A red section indicates where placement fails. You can finish an empty room and add its door next. The editor checks for a blocked last exit and for people who would be trapped. It repeats these checks on Undo and Redo. Route previews use half-metre samples and depend on the available floor and navigation data. Verify tight passages after furnishing.
+
+**Trajets** — Dans Construction, appuyez sur **N** et survolez le sol. Les flèches vertes mènent à la sortie ou à l’escalier. Les croix rouges indiquent les obstacles détectés et les hachures signalent une zone sans accès. Sur le plan d’une maison sans portail, le trajet se termine en bordure de parcelle. Une pièce vide peut être fermée avant d’y ajouter une porte. Vérifiez les passages étroits après avoir posé les meubles.
 
 ## Shops
 

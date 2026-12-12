@@ -72,6 +72,7 @@ tools~/__pycache__/
 !/tools~/prepare-harmony.ps1
 !/tools~/ShopValidation.cs
 !/tools~/NavigationValidation.cs
+!/tools~/AccessValidation.cs
 !/tools~/ResidentialValidation.cs
 !/tools~/ShopToolbarValidation.cs
 !/tools~/validate-shops.ps1
