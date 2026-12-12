@@ -70,3 +70,6 @@ tools~/__pycache__/
 /tools~/*
 !/tools~/audit-vanilla.py
 !/tools~/prepare-harmony.ps1
+!/tools~/ShopValidation.cs
+!/tools~/ShopToolbarValidation.cs
+!/tools~/validate-shops.ps1

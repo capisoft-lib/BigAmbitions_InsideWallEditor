@@ -1,0 +1,263 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using UnityEditor;
+using UnityEngine;
+using BigAmbitions.InteriorDesigner;
+using BigAmbitions.InteriorDesigner.Tools;
+using Buildings.Indoors.InteriorDesign;
+using BigAmbitions.InteriorDesigner.InteriorElements;
+using UnityEngine.AddressableAssets.ResourceLocators;
+
+public static class ShopValidation
+{
+    private const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+    private static Assembly Mod;
+    private static readonly List<string> Checks = new List<string>();
+    private static GameObject Root, ManagerHost;
+    private static Component Runtime;
+    private static BuildingManager Manager;
+    private static object Architecture;
+    private static GameObject Prefab;
+    private static int PrefabVersion;
+    private static string PrefabSize;
+    private static Type T(string name) => Mod.GetType("InsideWallEditor." + name, true);
+    private static string Arg(string key) { var a = Environment.GetCommandLineArgs(); return a[Array.IndexOf(a, key) + 1]; }
+    private static object Get(object obj, string key) => obj.GetType().GetField(key, All).GetValue(obj);
+    private static void Set(object obj, string key, object value) => obj.GetType().GetField(key, All).SetValue(obj, value);
+    private static object Call(object obj, string name, params object[] args)
+    {
+        var method = obj.GetType().GetMethod(name, All); var parameters = method.GetParameters();
+        var values = new object[parameters.Length]; Array.Copy(args, values, args.Length);
+        for (int i = args.Length; i < values.Length; i++) values[i] = Type.Missing;
+        return method.Invoke(obj, values);
+    }
+    private static object Static(string type, string name, params object[] args) => T(type).GetMethod(name, All).Invoke(null, args);
+    private static void Check(bool value, string name) { if (!value) throw new Exception(name); Checks.Add(name); Debug.Log("SHOP PASS " + name); }
+    private static InteriorElement[] Native => (InteriorElement[])Get(Runtime, "_nativeElements");
+    private static IEnumerable<InteriorElement> Dynamic => ((IEnumerable)Get(Runtime, "_elements")).Cast<InteriorElement>();
+
+    private const string Address = "InsideWallEditor blueprint workspace";
+    private static object Payload(BusinessLayoutSet layout)
+    {
+        var table = T("BlueprintStructureBridge").GetField("Payloads", All).GetValue(null); var args = new object[] { layout, null };
+        Check((bool)table.GetType().GetMethod("TryGetValue").Invoke(table, args), "structural blueprint payload read and validated"); return args[1];
+    }
+    private static void StartRuntime()
+    {
+        InteriorElementsHelper.InteriorElementsCache.Clear();
+        Root = UnityEngine.Object.Instantiate(Prefab); Root.name = "Shop integration fixture";
+        var building = ScriptableObject.CreateInstance<Buildings.Building>(); building.BuildingSize = PrefabSize; building.BuildingVersion = PrefabVersion; building.BuildingType = "ba:buildingtype_retail";
+        Manager.building = building; Manager.buildingRegistration = new BuildingRegistration { BuildingCached = building, RentedByPlayer = true };
+        Manager.currentBuildingVersion = Root.transform; Manager.multipleHeightsBuildingController = Root.GetComponent<MultipleHeightsBuildingController>(); if (Manager.multipleHeightsBuildingController != null) Manager.multipleHeightsBuildingController.currentHeightIndex = 0;
+        foreach (var e in Root.GetComponentsInChildren<InteriorElement>(true)) InteriorElementsHelper.InteriorElementsCache[e.UUID] = e;
+        Runtime = (Component)Static("WallEditorModBase", "CreateRuntime", null, true, "fixture"); ((Behaviour)Runtime).enabled = false;
+        Set(Runtime, "_architecture", Architecture); Call(Runtime, "AttachBuilding", Root.transform, Address);
+        Check(Get(Runtime, "_anchor") != null, PrefabSize + PrefabVersion + " runtime attached without game-scene services");
+    }
+    private static void StopRuntime()
+    {
+        if (Runtime != null) { var host = Runtime.gameObject; Call(Runtime, "Dispose"); UnityEngine.Object.DestroyImmediate(host); Runtime = null; }
+        if (Root != null) { UnityEngine.Object.DestroyImmediate(Root); Root = null; }
+        if (Manager != null && Manager.building != null) UnityEngine.Object.DestroyImmediate(Manager.building);
+    }
+    private static void LoadNativeAssets()
+    {
+        string game = Arg("-nativeGame"); var raw = File.ReadAllText(Path.Combine(game, "Big Ambitions_Data/StreamingAssets/aa/catalog.json"))
+            .Replace("{UnityEngine.AddressableAssets.Addressables.RuntimePath}", Path.Combine(game, "Big Ambitions_Data/StreamingAssets/aa").Replace('\\', '/'));
+        var loader = typeof(InsideWallNativeValidation); var locator = JsonUtility.FromJson<ContentCatalogData>(raw).CreateLocator(); loader.GetField("locator", All).SetValue(null, locator);
+        GameObject Load(string key) => (GameObject)loader.GetMethod("LoadBuilding", All).Invoke(null, new object[] { key });
+        Prefab = Load("buildingstructuret1.prefab");
+        Architecture = Static("NativeArchitecture", "Capture", Prefab, Load("buildingstructurea1.prefab"), Load("buildingstructuren1.prefab"), Load("buildingstructurec1.prefab"), Load("buildingstructuret10.prefab"), Load("buildingstructuret6.prefab"));
+        var presets = new Dictionary<string, InteriorMaterialPreset>();
+        if (!locator.Locate("InteriorMaterialPresets", typeof(InteriorMaterialPreset), out var locations)) throw new Exception("Native material preset catalog missing");
+        var bundles = (Dictionary<string, AssetBundle>)loader.GetField("bundles", All).GetValue(null);
+        foreach (var location in locations)
+        {
+            loader.GetMethod("LoadBundle", All).Invoke(null, new object[] { location });
+            foreach (var bundle in bundles.Values) { var preset = bundle.LoadAsset<InteriorMaterialPreset>(location.InternalId); if (preset != null) { presets[preset.uuid] = preset; break; } }
+        }
+        typeof(InteriorElementsHelper).GetProperty("PresetsDictionary", All).SetValue(null, presets);
+    }
+    static string MeshName(InteriorElement wall) => wall.meshFilter?.sharedMesh?.name ?? "";
+    static void Mode(string mode) => Set(Runtime, "_mode", Enum.Parse(T("WallEditorMode"), mode));
+    static object Data => Get(Runtime, "_data");
+    static object[] Cells => ((IEnumerable)Call(Data, "GetCells", Address)).Cast<object>().ToArray();
+    static string Kind(object cell) => Get(cell, "kind").ToString();
+    static IRevertibleAction Plan(InteriorElement wall, object moved = null, InteriorElement source = null)
+        => (IRevertibleAction)Call(Runtime, "PlanOpening", null, wall, wall.transform.TransformPoint(new Vector3(0, 1, -.5f)), moved, source);
+    private static void CheckObstructions(string name, InteriorElement frame, object door, InteriorElement target)
+    {
+        // Put a real box on a furniture physics layer after selecting the door.
+        // Rechecking both ends at commit time must reject the entire action.
+        int mask = Helpers.LayerHelper.interactiveItemsAndOutlinedLayerMask;
+        var blocker = new GameObject("Shop fixture obstacle");
+        try
+        {
+            blocker.layer = Enumerable.Range(0, 32).First(i => (mask & (1 << i)) != 0);
+            blocker.AddComponent<BoxCollider>().size = Vector3.one * .25f;
+            foreach (var wall in new[] { frame, target })
+            {
+                var bounds = wall.elementRenderer.bounds;
+                blocker.transform.position = new Vector3(bounds.center.x, bounds.min.y + 1, bounds.center.z);
+                Physics.SyncTransforms();
+                Check(Plan(target, door, frame) == null && Cells.Length == 0 && frame.gameObject.activeSelf,
+                    name + (wall == frame ? " occupied source" : " occupied destination") + " rejected without mutation");
+            }
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(blocker);
+            Physics.SyncTransforms();
+        }
+    }
+
+    static void Exercise(string name, bool baseline)
+    {
+        PrefabSize = "ba:buildingsize_" + name[0];
+        PrefabVersion = int.Parse(name.Substring(1));
+        Prefab = (GameObject)typeof(InsideWallNativeValidation).GetMethod("LoadBuilding", All).Invoke(null, new object[] { "buildingstructure" + name + ".prefab" });
+        StartRuntime();
+        Manager.exitZones = Root.GetComponentsInChildren<ExitZone>().ToList();
+        var frames = Native.Where(e => e.gameObject.activeInHierarchy && MeshName(e).StartsWith("SM_Partition_Door_")).ToArray();
+        var leaves = Root.GetComponentsInChildren<MeshFilter>().Where(e => e.sharedMesh?.name == "InsideDoor").ToArray();
+        var walls = Native.Where(e => e.gameObject.activeInHierarchy && MeshName(e).StartsWith("SM_Partition_") && (bool)Static("NativeWallRemoval", "IsPlainModule", e)).ToArray();
+        var outside = Native.Where(e => e.gameObject.activeInHierarchy && MeshName(e).StartsWith("SM_Perimeter_") && (bool)Static("NativeWallRemoval", "IsPlainModule", e) && (bool)Static("NativeArchitecture", "IsExterior", e)).ToArray();
+        Debug.Log("SHOP " + name + " frames=" + frames.Length + " leaves=" + leaves.Length + " partitions=" + walls.Length + " ext=" + outside.Length + " exits=" + Manager.exitZones.Count);
+        foreach (var frame in frames) Debug.Log("FRAME " + frame.name + " " + Root.transform.InverseTransformPoint(frame.transform.TransformPoint(new Vector3(0, 0, -.5f))).ToString("F4") + " " + string.Join(",", leaves.Where(l => l.transform.parent == frame.transform.parent).Select(l => frame.transform.InverseTransformPoint(l.transform.position).ToString("F3"))));
+        Check(frames.Length > 0 && leaves.Length >= frames.Length, name + " native WC fixtures present");
+        var empty = Call(Data, "GetCells", Address);
+        foreach (var frame in frames)
+        {
+            var action = (IRevertibleAction)Activator.CreateInstance(T("WallEditorAction"), All, null, new object[] { Runtime, Address, empty, empty, new string[0], new[] { frame.UUID }, null, null, null, null, null, null }, null);
+            Check(action.Do() && !frame.gameObject.activeSelf, name + " frame removed");
+            int remaining = leaves.Count(l => l.gameObject.activeInHierarchy);
+            Debug.Log("LEAVES " + name + " " + remaining + "/" + leaves.Length);
+            Check(remaining == leaves.Length - (baseline ? 0 : 1), name + (baseline ? " 1.0.3 reproduces floating leaf" : " exactly one matching leaf removed"));
+            Check(action.Undo() && frame.gameObject.activeSelf && leaves.All(l => l.gameObject.activeInHierarchy), name + " original restored");
+        }
+        if (baseline) return;
+        var exits = Manager.exitZones.Select(e => e.transform.position).ToArray();
+        Check(frames.Length > 0 && walls.Length > 0 && outside.Length >= 4, name + " representative targets exist");
+        Mode("Door");
+        foreach (var frame in frames)
+        {
+            var leaf = leaves.Single(l => l.transform.parent == frame.transform.parent && Mathf.Abs(frame.transform.InverseTransformPoint(l.transform.position).x) < .55f && Mathf.Abs(frame.transform.InverseTransformPoint(l.transform.position).z + .5f) < .1f);
+            var center = leaf.transform.TransformPoint(leaf.sharedMesh.bounds.center);
+            Ray exposed = default;
+            bool Pick(Vector3 direction)
+            {
+                var pickArgs = new object[] { new Ray(center - direction * .22f, direction), null, null };
+                bool hit = (bool)Runtime.GetType().GetMethod("TrySelectWall", All).Invoke(Runtime, pickArgs);
+                Debug.Log("PICK " + name + " " + frame.name + " from " + direction + " hit " + ((InteriorElement)pickArgs[1])?.name);
+                if (!hit || (InteriorElement)pickArgs[1] != frame) return false;
+                exposed = (Ray)pickArgs[0];
+                return true;
+            }
+            Check(Pick(leaf.transform.forward) | Pick(-leaf.transform.forward), name + " pick the loose leaf from an exposed side");
+            Check((bool)Call(Runtime, "CollectDemolitionTarget", exposed, false)
+                && ((IEnumerable)Get(Runtime, "_eraseNativeWalls")).Cast<InteriorElement>().Single() == frame, name + " demolition selects only the matching frame");
+            Call(Runtime, "CancelDrag");
+            Call(Runtime, "SelectDoorMove");
+            Call(Runtime, "ClickDoorMove", outside.First(), outside.First().transform.position);
+            Check(Get(Runtime, "_movingDoor") == null, name + " perimeter cannot be picked as a door");
+            Call(Runtime, "ClickDoorMove", frame, center);
+            Call(Runtime, "ClickDoorMove", outside.First(), outside.First().transform.position);
+            Check(Get(Runtime, "_movingDoor") != null && Cells.Length == 0, name + " invalid destination keeps the selection");
+            Call(Runtime, "CancelDrag");
+            Check(Get(Runtime, "_movingDoor") == null && Get(Runtime, "_previewRoot") == null && leaf.gameObject.activeSelf && frame.gameObject.activeSelf && Cells.Length == 0, name + " cancelled move leaves original intact");
+            Call(Runtime, "ClickDoorMove", frame, center);
+            var door = Get(Runtime, "_movingDoor");
+            Check(door != null && Get(Runtime, "_previewRoot") != null, name + " select native WC door");
+            Check(Plan(outside.First(), door, frame) == null && Cells.Length == 0 && frame.gameObject.activeSelf, name + " exterior target rejected without mutation");
+            var target = walls.First(w => Plan(w, door, frame) != null);
+            CheckObstructions(name, frame, door, target);
+            var move = Plan(target, door, frame);
+            Check(move != null && move.Do(), name + " move native door");
+            Check(!leaf.gameObject.activeSelf && !frame.gameObject.activeSelf && Cells.Count(c => Kind(c) == "Door") == 1 && Cells.Any(c => Kind(c) == "Wall"), name + " old opening filled");
+            Check(Dynamic.Count(e => e.doorController != null) == 1 && Dynamic.Any(e => MeshName(e) == "SM_Partition_1x4.5"), name + " real frame, leaf and new wall");
+            Check(move.Undo() && leaf.gameObject.activeSelf && frame.gameObject.activeSelf && Cells.Length == 0, name + " undo native move");
+            Check(move.Do() && !leaf.gameObject.activeSelf, name + " redo native move");
+            var added = Dynamic.Single(e => e.doorController != null);
+            Call(Runtime, "ClickDoorMove", added, added.transform.position);
+            var again = Get(Runtime, "_movingDoor");
+            var moveAgain = walls.Where(w => w.gameObject.activeInHierarchy).Select(w => Plan(w, again)).FirstOrDefault(a => a != null);
+            Check(again != null && moveAgain != null && moveAgain.Do() && Cells.Count(c => Kind(c) == "Door") == 1 && moveAgain.Undo(), name + " move a placed door and undo");
+            Check(move.Undo() && Cells.Length == 0, name + " complete undo chain");
+        }
+        var doubleDoors = Native.Where(e => e.gameObject.activeInHierarchy && MeshName(e).StartsWith("SM_Partition_DoubleDoor_")).ToArray();
+        if (name == "c1" || name == "c2" || name == "m1") Check(doubleDoors.Length > 0, name + " double door fixture present");
+        foreach (var frame in doubleDoors)
+        {
+            Call(Runtime, "SelectDoorMove");
+            Call(Runtime, "ClickDoorMove", frame, frame.transform.position);
+            var door = Get(Runtime, "_movingDoor");
+            Check(door != null && (int)Get(door, "span") == 3, name + " select native double door");
+            var move = walls.Select(w => Plan(w, door, frame)).FirstOrDefault(a => a != null);
+            Check(move != null && move.Do() && !frame.gameObject.activeSelf && Cells.Count(c => Kind(c) == "Door" && (int)Get(c, "span") == 3) == 1
+                && Dynamic.Count(e => MeshName(e).StartsWith("SM_Partition_DoubleDoor_")) == 1, name + " move native double door");
+            Check(move.Undo() && frame.gameObject.activeSelf && Cells.Length == 0, name + " undo double door");
+        }
+        var firstDoor = frames.First();
+        var moveDoor = walls.Select(w => Plan(w, Call(Runtime, "DescribeNativeDoor", firstDoor), firstDoor)).First(a => a != null);
+        Check(moveDoor.Do(), name + " door before combined export");
+        Mode("Window");
+        var add = outside.Select(w => Plan(w)).FirstOrDefault(a => a != null);
+        Check(add != null && add.Do(), name + " add window on shop exterior");
+        var window = Cells.Single(c => Kind(c) == "Window");
+        var moveWindow = outside.Where(w => w.gameObject.activeInHierarchy).Reverse().Select(w => Plan(w, window)).FirstOrDefault(a => a != null);
+        Check(moveWindow != null && moveWindow.Do() && Cells.Count(c => Kind(c) == "Window") == 1, name + " move shop window");
+        Check(moveWindow.Undo() && moveWindow.Do(), name + " undo and redo window");
+        Check(exits.SequenceEqual(Manager.exitZones.Select(e => e.transform.position)) && Manager.exitZones.All(e => e.gameObject.activeInHierarchy), name + " street exits intact");
+        var raw = (string)Call(Data, "Write");
+        Check((string)Call(Static("WallEditorSaveData", "Read", raw), "Write") == raw, name + " save record round trip");
+        Manager.SerializeInteriorDesign();
+        var layout = new BusinessLayoutSet { BuildingSize = PrefabSize, BuildingVersion = PrefabVersion, interiorDesigns = Manager.buildingRegistration.interiorDesigns };
+        var payload = Call(Runtime, "CaptureBlueprint", layout);
+        var json = JObject.FromObject(layout); json["InsideWallEditor"] = JObject.FromObject(payload);
+        var path = Path.Combine(Path.GetDirectoryName(Arg("-logFile")), "shop-layout.json");
+        File.WriteAllText(path, json.ToString());
+        StopRuntime(); StartRuntime();
+        var loaded = JsonConvert.DeserializeObject<BusinessLayoutSet>(File.ReadAllText(path));
+        Static("BlueprintStructureBridge", "ReadExtension", path, loaded);
+        var imported = Payload(loaded);
+        Manager.buildingRegistration.interiorDesigns = ((BusinessLayoutSet)Call(imported, "ForDestination", loaded, Address)).interiorDesigns;
+        Call(Runtime, "ImportBlueprint", Address, imported);
+        Check(Cells.Count(c => Kind(c) == "Door") == 1 && Cells.Count(c => Kind(c) == "Window") == 1 && Dynamic.Count(e => e.doorController != null) == 1, name + " reopen blueprint");
+        Check(Root.GetComponentsInChildren<MeshFilter>().Count(l => l.sharedMesh?.name == "InsideDoor" && !l.transform.IsChildOf(((GameObject)Get(Runtime, "_structureRoot")).transform)) == leaves.Length - 1, name + " no orphan on reload");
+        Check(!moveDoor.Undo(), name + " stale undo rejected");
+    }
+
+    public static void Run()
+    {
+        var errors = new List<string>();
+        var dll = Arg("-modDll");
+        try
+        {
+            Assembly.LoadFrom(Path.Combine(Path.GetDirectoryName(dll), "Dependencies/InsideWallEditor.Harmony.dll"));
+            Mod = Assembly.LoadFrom(dll);
+            LoadNativeAssets();
+            ManagerHost = new GameObject("Shop harness"); Manager = ManagerHost.AddComponent<BuildingManager>(); Manager.enabled = false;
+            bool baseline = Environment.GetCommandLineArgs().Contains("-baseline");
+            foreach (string name in Arg("-shops").Split(','))
+            {
+                try { Exercise(name, baseline); }
+                catch (Exception e) { errors.Add(name + " " + e); Debug.LogError(name + " " + e); }
+                finally { StopRuntime(); }
+            }
+        }
+        catch (Exception e) { errors.Add(e.ToString()); Debug.LogException(e); }
+        finally
+        {
+            if (ManagerHost != null) UnityEngine.Object.DestroyImmediate(ManagerHost);
+            using var hash = System.Security.Cryptography.SHA256.Create();
+            File.WriteAllText(Arg("-shopReport"), JsonConvert.SerializeObject(new { passed = Checks.Count, failed = errors.Count, errors, checks = Checks, dllSha256 = BitConverter.ToString(hash.ComputeHash(File.ReadAllBytes(dll))).Replace("-", "") }, Formatting.Indented));
+            EditorApplication.Exit(errors.Count == 0 ? 0 : 1);
+        }
+    }
+}
