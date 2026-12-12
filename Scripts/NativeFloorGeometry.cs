@@ -59,14 +59,18 @@ namespace InsideWallEditor
         private readonly List<Mesh> _meshes=new List<Mesh>();
         private readonly List<InteriorElement> _pieces=new List<InteriorElement>();
         private readonly DynamicSurfaceRegistry _registered=new DynamicSurfaceRegistry();
+        internal void RestorePaintRegistration() => _registered.RestoreForDesigner();
         private readonly List<Hidden> _hidden=new List<Hidden>();
         private readonly List<Graph> _graphs=new List<Graph>();
         private readonly HashSet<Collider> _disabledColliders = new HashSet<Collider>();
         private readonly List<(Collider collider,bool enabled)> _collisionStates=new List<(Collider,bool)>();
-        private readonly List<(GameObject root,int level)> _physicalFloors=new List<(GameObject,int)>();
+        private readonly List<(MeshCollider collider, int level, int originalLayer, bool wasEnabled, bool added)> _physicalFloors
+            = new List<(MeshCollider, int, int, bool, bool)>();
         private readonly Collider[] _technicalColliders;
         private readonly Dictionary<string,SerializedInteriorDesign[]> _paints=new Dictionary<string,SerializedInteriorDesign[]>(StringComparer.Ordinal);
         private readonly Dictionary<string,int[]> _topology=new Dictionary<string,int[]>(StringComparer.Ordinal);
+        private readonly Dictionary<(int x, int z), (Source source, int mask)> _builtCeiling =
+            new Dictionary<(int, int), (Source, int)>();
         private bool _preserve=true;
         internal InteriorElement[] Floors {get;private set;}
         internal bool Managed {get;private set;}
@@ -81,11 +85,41 @@ namespace InsideWallEditor
             }
             foreach(var entry in _collisionStates)if(entry.collider!=null)entry.collider.enabled=false;
             int level=InstanceBehavior<BuildingManager>.IsInitialized?InstanceBehavior<BuildingManager>.Instance.multipleHeightsBuildingController?.currentHeightIndex??0:0;
-            foreach(var floor in _physicalFloors)if(floor.root!=null)floor.root.layer=floor.level<=level?GroundLayer():Helpers.LayerHelper.IgnoreRaycastLayerIndex;
+            foreach(var floor in _physicalFloors)if(floor.collider!=null) {
+                floor.collider.enabled=true;
+                floor.collider.gameObject.layer=floor.level<=level?GroundLayer():Helpers.LayerHelper.IgnoreRaycastLayerIndex;
+            }
             foreach(var piece in _pieces)if(piece!=null)piece.gameObject.layer=NativeArchitecture.HeightLevel(piece)<=level?GroundLayer():Helpers.LayerHelper.IgnoreRaycastLayerIndex;
         }
         internal Dictionary<string,int[]> Snapshot()=>_sources.Where(s=>s.Element!=null).ToDictionary(s=>s.Element.UUID,
             s=>_topology.TryGetValue(s.Element.UUID,out var masks)?masks.ToArray():new[]{65535});
+
+        // The upper slab is hidden while editing downstairs. Use the same triangle
+        // mask as the generated collider so openings still work with that slab hidden.
+        internal bool TryGetBuiltCeiling(Vector3 position, out float? height)
+        {
+            height = null;
+            var local = _anchor.InverseTransformPoint(position);
+            bool insideTile = false;
+            const float edge = .0001f;
+            for (int x = Mathf.FloorToInt(local.x - edge); x <= Mathf.FloorToInt(local.x + edge); x++)
+            for (int z = Mathf.FloorToInt(local.z - edge); z <= Mathf.FloorToInt(local.z + edge); z++)
+            {
+                if (!_builtCeiling.TryGetValue((x, z), out var tile)) continue;
+                for (int i = 0; i < tile.source.Points.Length; i++)
+                {
+                    if (!FloorMeshSlices.ContainsPoint(tile.source.Points[i], local)) continue;
+                    insideTile = true;
+                    if ((tile.mask & (1 << i)) == 0) continue;
+                    var mesh = tile.source.Element.meshFilter;
+                    var underside = mesh.sharedMesh.bounds.center;
+                    underside.y = mesh.sharedMesh.bounds.min.y;
+                    height = mesh.transform.TransformPoint(underside).y;
+                    return true;
+                }
+            }
+            return insideTile;
+        }
 
         internal NativeFloorGeometry(Transform anchor,IEnumerable<InteriorElement> originals,string token)
         {
@@ -109,6 +143,7 @@ namespace InsideWallEditor
 
         internal void Suspend(bool preserve)
         {
+            _builtCeiling.Clear();
             _preserve=preserve;
             if(preserve&&Managed) {
                 var bySource=_pieces.Where(p=>p!=null).ToLookup(p=>p.GetComponent<NativeFloorPiece>().SourceUuid);
@@ -135,7 +170,13 @@ namespace InsideWallEditor
             }
             _hidden.Clear();
             foreach(var entry in _collisionStates)if(entry.collider!=null)entry.collider.enabled=entry.enabled;
-            _collisionStates.Clear();_disabledColliders.Clear();_physicalFloors.Clear();
+            _collisionStates.Clear();_disabledColliders.Clear();
+            foreach(var floor in _physicalFloors)if(floor.collider!=null) {
+                floor.collider.gameObject.layer=floor.originalLayer;
+                floor.collider.enabled=floor.wasEnabled;
+                if(floor.added)NativeArchitecture.Destroy(floor.collider);
+            }
+            _physicalFloors.Clear();
             foreach(var root in _roots){if(root!=null)root.SetActive(false);NativeArchitecture.Destroy(root);} _roots.Clear();
             foreach(var mesh in _meshes)NativeArchitecture.Destroy(mesh);_meshes.Clear();
             _repairSources=Array.Empty<Source>();
@@ -164,6 +205,9 @@ namespace InsideWallEditor
                 if(source.Element==null||!source.Element.gameObject.activeSelf||IsRemoved(source.Element.transform))continue;
                 int allowedMask=65535;
                 if(source.CanSplit)for(int i=0;i<16;i++)if(openings.Any(o=>o.Cuts((source.Points[i][0]+source.Points[i][1]+source.Points[i][2])/3)))allowedMask&=~(1<<i);
+                var part = source.Element.GetComponentInParent<BuildingPartMarker>(true)?.Part;
+                if (part != null && part.kind == BuildingPartKind.Floor && part.level == 1)
+                    _builtCeiling[(Mathf.FloorToInt(part.x), Mathf.FloorToInt(part.z))] = (source, allowedMask);
                 int[] constraints=null;if(forced!=null)forced.TryGetValue(source.Element.UUID,out constraints);
                 if(!_preserve||!_paints.TryGetValue(source.Element.UUID,out var state)) {
                     var original=source.Element.Serialize();
@@ -207,10 +251,7 @@ namespace InsideWallEditor
                 if((groups.Count==1&&groups[0]==65535)||!source.CanSplit) {
                     if(groups.Count==1)Apply(source.Element,state[0]);
                     if(source.CanSplit||!source.Colliders.Any(c=>c!=null&&c.enabled&&!c.isTrigger)) {
-                        foreach(var collider in source.Colliders)DisableCollision(collider);
-                        var collision=new GameObject("InsideWallEditor floor collision");collision.transform.SetParent(source.Element.meshFilter.transform,false);
-                        collision.layer=GroundLayer();collision.AddComponent<MeshCollider>().sharedMesh=source.Mesh;
-                        _roots.Add(collision);_physicalFloors.Add((collision,source.Level));
+                        InstallFloorCollider(source);
                     }
                     nodes.Add(NodeFor(source,source.Element,65535));
                     continue;
@@ -229,6 +270,38 @@ namespace InsideWallEditor
             NativePaintBaseline.Register(_pieces);
             KeepSourcesHidden();
             Physics.SyncTransforms();
+        }
+
+        private void InstallFloorCollider(Source source)
+        {
+            // The game's Floor tool looks for InteriorElement on hit.transform itself.
+            // A mesh collider on a child lets the player walk but cannot receive a finish.
+            var owner=source.Element.gameObject;
+            var surface=source.Colliders.OfType<MeshCollider>().FirstOrDefault(c=>c!=null && c.enabled && !c.isTrigger
+                && c.gameObject==owner && c.sharedMesh==source.Mesh && source.Element.meshFilter.gameObject==owner);
+            foreach(var collider in source.Colliders)if(collider!=surface)DisableCollision(collider);
+            bool added=surface==null;
+            if(added) {
+                var mesh=source.Mesh;
+                if(source.Element.meshFilter.gameObject!=owner) {
+                    // Express the render mesh in the element's local space, preserving submesh indices.
+                    var frame=owner.transform.worldToLocalMatrix*source.Element.meshFilter.transform.localToWorldMatrix;
+                    if(!mesh.isReadable) {
+                        // Retain the native transform for non-readable collision-only assets.
+                        owner=new GameObject("InsideWallEditor floor collision");
+                        owner.transform.SetParent(source.Element.meshFilter.transform,false);
+                        _roots.Add(owner);
+                    } else {
+                        mesh=UnityEngine.Object.Instantiate(mesh);
+                        mesh.vertices=mesh.vertices.Select(frame.MultiplyPoint3x4).ToArray();
+                        mesh.RecalculateBounds();
+                        _meshes.Add(mesh);
+                    }
+                }
+                surface=owner.AddComponent<MeshCollider>();
+                surface.sharedMesh=mesh;
+            }
+            _physicalFloors.Add((surface,source.Level,owner.layer,!added&&surface.enabled,added));
         }
 
         private void DisableCollision(Collider collider) {

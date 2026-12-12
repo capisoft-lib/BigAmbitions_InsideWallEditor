@@ -78,6 +78,7 @@ namespace InsideWallEditor
         private readonly Dictionary<WallVariant, Button> _wallButtons = new Dictionary<WallVariant, Button>();
         private readonly Dictionary<WallVariant, GameObject> _selectedWallBackgrounds = new Dictionary<WallVariant, GameObject>();
         private readonly Dictionary<WindowVariant, GameObject> _selectedWindowBackgrounds = new Dictionary<WindowVariant, GameObject>();
+        private GameObject _moveWindowSelected;
         private Image _vanillaPanelStyle, _vanillaButtonStyle, _vanillaDivider;
         private Button _vanillaButtonControl;
         private GameObject _vanillaSelectedBackground, _toolbarRoot, _toolbarSelected, _panel, _wallPicker, _doorPicker, _windowPicker, _demolitionPicker,_demolitionBrushSelected, _notice, _nativeInfoPanel;
@@ -195,7 +196,7 @@ namespace InsideWallEditor
                 PositionCell(_doorButtons[variant], i);
                 if (i < variants.Length - 1) AddDivider(_doorPicker.transform, i);
             }
-            _windowPicker = Bar(_panel.transform, "Window variants", 5);
+            _windowPicker = Bar(_panel.transform, "Window tools", 6);
             var windowVariants = new[] { WindowVariant.Classic, WindowVariant.SixPane, WindowVariant.Bay, WindowVariant.Transom, WindowVariant.FullHeight };
             var windowGlyphs = new[] { ConstructionGlyph.Kind.ArchedWindow, ConstructionGlyph.Kind.SixPaneWindow,
                 ConstructionGlyph.Kind.BayWindow, ConstructionGlyph.Kind.TransomWindow, ConstructionGlyph.Kind.TallWindow };
@@ -208,8 +209,11 @@ namespace InsideWallEditor
                     () => _runtime.SelectWindowVariant(variant), out var selected);
                 _selectedWindowBackgrounds[variant] = selected;
                 PositionCell(button, i);
-                if (i < windowVariants.Length - 1) AddDivider(_windowPicker.transform, i);
+                AddDivider(_windowPicker.transform, i);
             }
+            var moveWindow = IconButton(_windowPicker.transform, "Move window", ConstructionGlyph.Kind.MoveAnchor,
+                "insidewalleditor_move_window", "insidewalleditor_hint_move_window", _runtime.SelectWindowMove, out _moveWindowSelected);
+            PositionCell(moveWindow, windowVariants.Length);
             _partPicker=Bar(_panel.transform,"House structures",3);
             var partKinds=new[]{BuildingPartKind.Staircase,BuildingPartKind.Landing,BuildingPartKind.Railing};
             var partGlyphs=new[]{ConstructionGlyph.Kind.Stairs,ConstructionGlyph.Kind.Landing,ConstructionGlyph.Kind.Railing};
@@ -391,7 +395,9 @@ namespace InsideWallEditor
             if (_doorButtons.TryGetValue(DoorVariant.Garage, out var garageButton)) garageButton.interactable = _runtime.CanUseGarageDoor;
             foreach (var pair in _selectedWallBackgrounds) pair.Value.SetActive(pair.Key == _runtime.SelectedWallVariant);
             foreach (var pair in _selectedDoorBackgrounds) pair.Value.SetActive(pair.Key == _runtime.SelectedDoorVariant);
-            foreach (var pair in _selectedWindowBackgrounds) pair.Value.SetActive(pair.Key == _runtime.SelectedWindowVariant);
+            foreach (var pair in _selectedWindowBackgrounds)
+                pair.Value.SetActive(!_runtime.MovingWindows && pair.Key == _runtime.SelectedWindowVariant);
+            _moveWindowSelected.SetActive(_runtime.MovingWindows);
             _wallPicker.SetActive(mode == WallEditorMode.Wall);
             _buttons[WallEditorMode.Structure].interactable=_runtime.IsHouse;
             _partPicker.SetActive(mode==WallEditorMode.Structure);

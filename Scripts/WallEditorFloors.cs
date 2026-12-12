@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using BigAmbitions.InputSystem;
 using BigAmbitions.InteriorDesigner;
+using Buildings;
 using Helpers;
 using UnityEngine;
 
@@ -196,5 +197,21 @@ namespace InsideWallEditor
         }
         private IEnumerable<InteriorElement> ConstructedFloors()=>_elements.Where(e=>e!=null&&e.IsFloor&&e.GetComponentInParent<BuildingPartMarker>(true)?.Part.kind==BuildingPartKind.Floor);
         private bool HasUpperFloor(int level)=>(_floorGeometry?.Floors??Array.Empty<InteriorElement>()).Any(e=>e!=null&&e.IsFloor&&NativeArchitecture.HeightLevel(e)==level);
+
+        internal bool TryGetBuiltCeiling(Vector3 position, float requiredHeight, out float? support)
+        {
+            support = null;
+            if (!IsHouse || _locked || _disposed || CurrentLevel != 0 || !AttachedRegistrationIsCurrent
+                || _floorGeometry == null || !_floorGeometry.TryGetBuiltCeiling(position, out var height)) return false;
+            float floor = _anchor.TransformPoint(Vector3.up * BuildGrid.Height(0)).y;
+            if (height.HasValue && height.Value - floor + .001f >= requiredHeight)
+            {
+                // Native tier/visibility code expects a downstairs chandelier below
+                // the default roof line, including when a tile sits just above it.
+                float roof = BuildingSizeHelper.GetBuildingRoofPosition(_attachedSize, 0);
+                support = Mathf.Min(height.Value, roof) - .001f;
+            }
+            return true;
+        }
     }
 }

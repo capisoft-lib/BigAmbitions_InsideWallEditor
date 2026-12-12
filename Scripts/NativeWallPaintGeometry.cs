@@ -37,6 +37,7 @@ namespace InsideWallEditor
         private readonly List<GameObject> _roots=new List<GameObject>();
         private readonly List<Mesh> _meshes=new List<Mesh>();
         private readonly DynamicSurfaceRegistry _registered=new DynamicSurfaceRegistry();
+        internal void RestorePaintRegistration() => _registered.RestoreForDesigner();
         private readonly Dictionary<string,List<Region>> _paints=new Dictionary<string,List<Region>>(StringComparer.Ordinal);
         private readonly Dictionary<string,int[]> _topology=new Dictionary<string,int[]>(StringComparer.Ordinal);
         private readonly List<Face> _faces=new List<Face>();

@@ -133,6 +133,9 @@ namespace InsideWallEditor
         internal WallVariant SelectedWallVariant { get; private set; } = WallVariant.FullHeight;
         internal DoorVariant SelectedDoorVariant { get; private set; } = DoorVariant.Hinged;
         internal WindowVariant SelectedWindowVariant { get; private set; } = WindowVariant.Classic;
+        internal bool MovingWindows { get; private set; }
+        private WallCell _movingWindow;
+        private InteriorElement _movingLegacyWindow;
 
         internal void SelectWallVariant(WallVariant variant)
         {
@@ -146,7 +149,16 @@ namespace InsideWallEditor
         internal void SelectWindowVariant(WindowVariant variant)
         {
             if (!Enum.IsDefined(typeof(WindowVariant), variant)) return;
+            if (MovingWindows) CancelDrag();
+            MovingWindows = false;
             SelectedWindowVariant = variant;
+            _ui?.SetMode(_mode);
+        }
+
+        internal void SelectWindowMove()
+        {
+            CancelDrag();
+            MovingWindows = true;
             _ui?.SetMode(_mode);
         }
 
@@ -362,6 +374,7 @@ namespace InsideWallEditor
             CancelDrag();
             if (_mode == WallEditorMode.None) _designer.ToggleTool(ToolName.None);
             _mode = mode;
+            MovingWindows = false;
             _ui?.Show(mode);
             _ui?.SetMode(mode);
             _ui?.SetStatus(_compatibilityWarning ?? WallEditorText.Ready, _compatibilityWarning != null);
@@ -377,6 +390,7 @@ namespace InsideWallEditor
         {
             CancelDrag();
             _mode = WallEditorMode.None;
+            MovingWindows = false;
             _ui?.Hide();
             if (!editorClosing) MouseController.Reset();
         }
@@ -390,6 +404,9 @@ namespace InsideWallEditor
                 if (_designer != null && _ui == null) _ui = WallEditorUi.Create(this, _designer);
                 _ui?.Hide();
                 RefreshBuilding();
+                _registeredSurfaces.RestoreForDesigner();
+                _floorGeometry?.RestorePaintRegistration();
+                _wallPaintGeometry?.RestorePaintRegistration();
                 RefreshAnchorTargets(true);
             }
             catch (Exception exception) { Report(exception); }
@@ -425,7 +442,7 @@ namespace InsideWallEditor
             if (_mode==WallEditorMode.Demolish||_dragDemolish || ControlHeld)
             {
                 // A modifier pressed during a build cancels that preview; it cannot commit a different action.
-                if (_dragging && !_dragDemolish) CancelDrag();
+                if ((_dragging && !_dragDemolish) || _movingWindow != null) CancelDrag();
                 HideStartHint();
                 if(!_dragging)RefreshDemolitionHover(overUi);
                 if (!_dragging && InputActionHelper.WasLeftClickPressedThisFrame() && !overUi)
@@ -535,17 +552,7 @@ namespace InsideWallEditor
             _previewRoot = new GameObject("InsideWallEditor demolition preview");
             _previewRoot.transform.SetParent(_anchor, false);
             foreach (var cell in _previewCells)
-            {
-                var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                cube.name = "Demolition preview"; cube.transform.SetParent(_previewRoot.transform, false);
-                cube.transform.localPosition = CellCenter(cell);
-                cube.transform.localRotation = Quaternion.Euler(0, cell.Yaw, 0);
-                cube.transform.localScale = new Vector3(cell.Length, cell.PhysicalHeight,
-                    cell.wallVariant == WallVariant.CounterHeightWithTabletop ? WallGeometry.CountertopDepth : WallGeometry.Thickness + .035f);
-                cube.layer = LayerHelper.IgnoreRaycastLayerIndex;
-                cube.GetComponent<Renderer>().sharedMaterial = _previewBad;
-                SafeDestroy(cube.GetComponent<Collider>());
-            }
+                AddCellPreview(cell, _previewBad);
             foreach (var wall in _eraseNativeWalls.Concat(_eraseWindowSurfaces))
             {
                 if (wall == null||_eraseStagedNative.ContainsKey(wall.UUID)) continue;
@@ -561,6 +568,21 @@ namespace InsideWallEditor
                 cube.GetComponent<Collider>().enabled = false;
                 SafeDestroy(cube.GetComponent<Collider>());
             }
+        }
+
+        private void AddCellPreview(WallCell cell, Material material)
+        {
+            var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            cube.transform.SetParent(_previewRoot.transform, false);
+            cube.transform.localPosition = CellCenter(cell);
+            cube.transform.localRotation = Quaternion.Euler(0, cell.Yaw, 0);
+            cube.transform.localScale = new Vector3(cell.Length, cell.PhysicalHeight,
+                cell.wallVariant == WallVariant.CounterHeightWithTabletop ? WallGeometry.CountertopDepth : WallGeometry.Thickness + .035f);
+            cube.layer = LayerHelper.IgnoreRaycastLayerIndex;
+            cube.GetComponent<Renderer>().sharedMaterial = material;
+            var collider = cube.GetComponent<Collider>();
+            collider.enabled = false;
+            SafeDestroy(collider);
         }
 
         private static float NativeWallLength(InteriorElement wall)
@@ -825,6 +847,12 @@ namespace InsideWallEditor
             // Vanilla door leaves intentionally have no solid collider. Select their opening
             // without adding an invisible physical barrier or changing the native trigger.
             var door = SelectDoor(ray, hitWall ? hit.distance : 100f);
+            if (_mode == WallEditorMode.Window && MovingWindows)
+            {
+                if (door == null && hitWall) ClickWindowMove(selectedWall, hit.point);
+                else ShowWindowMoveTarget();
+                return;
+            }
             if (door != null) { ModifyStructuralCell(door); return; }
             if (!hitWall)
             {
@@ -882,6 +910,77 @@ namespace InsideWallEditor
                 maximumDistance = worldDistance; nearest = marker;
             }
             return nearest;
+        }
+
+        private void ClickWindowMove(InteriorElement wall, Vector3 hitPoint)
+        {
+            var cell = wall.GetComponentInParent<StructuralCellMarker>()?.Cell;
+            var legacy = wall.GetComponentInParent<NativeWindowMarker>();
+            if (_movingWindow != null)
+            {
+                if (legacy != null || cell != null && cell.kind != WallPieceKind.Wall)
+                {
+                    ShowWindowMoveTarget();
+                    return;
+                }
+                var action = PlanOpening(cell, cell == null ? wall : null, hitPoint, _movingWindow, _movingLegacyWindow);
+                if (action == null) return;
+                _ui?.SetStatus(WallEditorText.Ready);
+                _designer.ExecuteRevertibleAction(action);
+                return;
+            }
+
+            if (legacy != null)
+            {
+                string uuid = wall.GetComponentInParent<NativeWallSourceMarker>()?.SourceUuid;
+                var native = _nativeElements.FirstOrDefault(element => element != null && element.UUID == uuid);
+                cell = DescribeLegacyWindow(native);
+            }
+            if (cell?.kind != WallPieceKind.Window || cell.level != CurrentLevel)
+            {
+                ShowWindowMoveTarget();
+                return;
+            }
+            var legacySurface = legacy == null ? null : wall;
+            if (!CanCloseWindow(cell, legacySurface)) return;
+            _movingWindow = cell;
+            _movingLegacyWindow = legacySurface;
+            _previewRoot = new GameObject("InsideWallEditor window to move");
+            _previewRoot.transform.SetParent(_anchor, false);
+            AddCellPreview(cell, _previewGood);
+            _ui?.SetStatus(WallEditorText.Ready);
+        }
+
+        private WallCell DescribeLegacyWindow(InteriorElement native)
+        {
+            if (native == null) return null;
+            var sections = NativeSections(native, NativeArchitecture.IsExterior(native), false);
+            if (sections == null) return null;
+            var cell = sections[0];
+            cell.kind = WallPieceKind.Window;
+            cell.span = sections.Count;
+            if (cell.axis > 1) cell.diagonalLength = sections.Count;
+            return cell;
+        }
+
+        private bool CanCloseWindow(WallCell cell, InteriorElement legacyWindow)
+        {
+            if (legacyWindow != null ? HasNativeMountedItem(legacyWindow) : HasMountedItem(cell))
+            {
+                OpeningFailure("insidewalleditor_wall_item_blocked", "Remove wall-mounted items before changing this section.");
+                return false;
+            }
+            if (!HasFurnitureInOpening(cell)) return true;
+            OpeningFailure("insidewalleditor_furniture_blocked", "Move furniture away from this opening first.");
+            return false;
+        }
+
+        private void ShowWindowMoveTarget()
+        {
+            if (_movingWindow == null)
+                OpeningFailure("insidewalleditor_move_window_source", "Select a window placed with Inside Wall Editor.");
+            else
+                OpeningFailure("insidewalleditor_move_window_destination", "Choose a clear exterior wall of the same height.");
         }
 
         private void ModifyStructuralCell(StructuralCellMarker marker)
@@ -1012,15 +1111,35 @@ namespace InsideWallEditor
 
         private void ModifyOpening(WallCell selected, InteriorElement original, Vector3 hitPoint)
         {
+            var action = PlanOpening(selected, original, hitPoint);
+            if (action == null) return;
+            _ui?.SetStatus(WallEditorText.Ready);
+            _designer.ExecuteRevertibleAction(action);
+        }
+
+        private WallEditorAction PlanOpening(WallCell selected, InteriorElement original, Vector3 hitPoint,
+            WallCell moved = null, InteriorElement legacyWindow = null)
+        {
             bool window = _mode == WallEditorMode.Window;
             bool garageDoor = !window && SelectedDoorVariant == DoorVariant.Garage;
             var before = _data.GetCells(_address);
-            var staged = before.Select(cell => cell.Clone()).ToList();
+            string legacyKey = legacyWindow?.GetComponentInParent<NativeWindowMarker>()?.WindowKey;
+            var legacySource = legacyKey == null ? null : NativeSource(moved);
+            if (moved != null && legacyKey == null)
+            {
+                string sourceKey = moved.Key;
+                moved = before.FirstOrDefault(cell => cell.Key == sourceKey && cell.kind == WallPieceKind.Window);
+                if (moved == null) return null;
+            }
+            if (moved != null && !CanCloseWindow(moved, legacyWindow)) return null;
+            var variant = moved?.windowVariant ?? SelectedWindowVariant;
+            var staged = moved != null && legacyKey == null ? BuildDemolitionState(before, moved.Key)
+                : before.Select(cell => cell.Clone()).ToList();
             var stagedModules = new Dictionary<string, List<WallCell>>(StringComparer.Ordinal);
             if (original != null)
             {
                 if (window && !NativeArchitecture.IsExterior(original))
-                { OpeningFailure("insidewalleditor_window_exterior", "Windows can only be placed on exterior walls."); return; }
+                { OpeningFailure("insidewalleditor_window_exterior", "Windows can only be placed on exterior walls."); return null; }
                 var sections = NativeSections(original, window, true, garageDoor);
                 if (sections == null)
                 {
@@ -1030,44 +1149,49 @@ namespace InsideWallEditor
                         + " localPosition=" + _anchor.InverseTransformPoint(original.transform.position)
                         + " localScale=" + original.transform.localScale + " exterior=" + NativeArchitecture.IsExterior(original)
                         + " plainModule=" + NativeWallRemoval.IsPlainModule(original));
-                    OpeningFailure("insidewalleditor_native_wall_protected", "This wall assembly is protected. Select a plain wall section."); return;
+                    OpeningFailure("insidewalleditor_native_wall_protected", "This wall assembly is protected. Select a plain wall section."); return null;
                 }
                 var localHit = _anchor.InverseTransformPoint(hitPoint);
                 selected = sections.OrderBy(cell => Mathf.Abs(Vector3.Dot(localHit - cell.Start, cell.Step.normalized) - cell.Length / 2)).First();
             }
-            if (selected == null) return;
+            if (selected == null || selected.level != CurrentLevel) return null;
             if (!selected.IsFullHeight)
-            { OpeningFailure("insidewalleditor_counter_no_openings", "Counter-height walls do not accept doors or windows."); return; }
+            { OpeningFailure("insidewalleditor_counter_no_openings", "Counter-height walls do not accept doors or windows."); return null; }
             if (window && !ExteriorCell(selected))
-            { OpeningFailure("insidewalleditor_window_exterior", "Windows can only be placed on exterior walls."); return; }
-            if (window && !NativeArchitecture.WindowFitsHeight(SelectedWindowVariant, selected.height))
+            { OpeningFailure("insidewalleditor_window_exterior", "Windows can only be placed on exterior walls."); return null; }
+            if (moved != null && (selected.kind != WallPieceKind.Wall || Mathf.Abs(moved.height - selected.height) > .05f))
             {
-                OpeningFailure(SelectedWindowVariant == WindowVariant.FullHeight
+                ShowWindowMoveTarget();
+                return null;
+            }
+            if (window && !NativeArchitecture.WindowFitsHeight(variant, selected.height))
+            {
+                OpeningFailure(variant == WindowVariant.FullHeight
                     ? "insidewalleditor_window_tall_required" : "insidewalleditor_window_low_required",
                     "This window requires walls matching its native height.");
-                return;
+                return null;
             }
             if (garageDoor && !SupportsGarageDoorBuilding)
             {
-                OpeningFailure("insidewalleditor_garage_building", "Garage doors can only be added to residential buildings."); return;
+                OpeningFailure("insidewalleditor_garage_building", "Garage doors can only be added to residential buildings."); return null;
             }
             if (garageDoor && !ExteriorCell(selected))
             {
-                OpeningFailure("insidewalleditor_garage_exterior", "Garage doors require an exterior wall."); return;
+                OpeningFailure("insidewalleditor_garage_exterior", "Garage doors require an exterior wall."); return null;
             }
             if (garageDoor && !GarageDoorRules.SupportsWallHeight(selected.height))
             {
                 _logger?.Info("[InsideWallEditor] garage door wall height unsupported: height=" + selected.height
                     + " buildingType=" + (InstanceBehavior<BuildingManager>.IsInitialized
                         ? InstanceBehavior<BuildingManager>.Instance.building?.BuildingType ?? "none" : "none"));
-                OpeningFailure("insidewalleditor_garage_height", "Garage doors support 3.5 m and 4.5 m exterior walls."); return;
+                OpeningFailure("insidewalleditor_garage_height", "Garage doors support 3.5 m and 4.5 m exterior walls."); return null;
             }
             if (!window && !IsHouse && NativeWallRemoval.IsPerimeter(NativeSource(selected)) && !garageDoor)
-            { OpeningFailure("insidewalleditor_native_wall_protected", "This perimeter wall is protected. Only exterior windows can be added here."); return; }
+            { OpeningFailure("insidewalleditor_native_wall_protected", "This perimeter wall is protected. Only exterior windows can be added here."); return null; }
             bool exterior = ExteriorCell(selected);
             foreach (var source in _nativeElements)
             {
-                var sections = NativeSections(source, window, true, garageDoor);
+                var sections = NativeSections(source, window, source != legacySource, garageDoor);
                 if (sections == null || NativeArchitecture.IsExterior(source) != exterior
                     || sections[0].axis != selected.axis || sections[0].level != selected.level
                     || Mathf.Abs(sections[0].y - selected.y) > .01f || Mathf.Abs(sections[0].height - selected.height) > .01f
@@ -1076,12 +1200,13 @@ namespace InsideWallEditor
                 stagedModules[source.UUID] = sections;
                 staged.AddRange(sections);
             }
-            int span = window ? NativeArchitecture.WindowSpan(selected.height, SelectedWindowVariant) : WallCell.DoorSpan(SelectedDoorVariant);
+            int span = window ? moved?.span ?? NativeArchitecture.WindowSpan(selected.height, variant) : WallCell.DoorSpan(SelectedDoorVariant);
             string reason = window ? "insidewalleditor_window_space"
                 : garageDoor ? "insidewalleditor_garage_required" : "insidewalleditor_door_space";
             foreach (int offset in Enumerable.Range(0, span).OrderBy(i => Mathf.Abs(i - span / 2)))
             {
-                var after = window ? BuildWindowState(staged, selected.Key, offset, SelectedWindowVariant) : BuildDoorState(staged, selected.Key, SelectedDoorVariant, offset);
+                var after = window ? BuildWindowOpening(staged, selected.Key, offset, variant, span)
+                    : BuildDoorState(staged, selected.Key, SelectedDoorVariant, offset);
                 if (after == null) continue;
                 var opening = after.First(cell => cell.kind == (window ? WallPieceKind.Window : WallPieceKind.Door) && cell.Overlaps(selected));
                 var affected = staged.Where(cell => cell.Overlaps(opening) || cell.Overlaps(selected)).ToArray();
@@ -1093,20 +1218,28 @@ namespace InsideWallEditor
                 { reason = "insidewalleditor_wall_item_blocked"; continue; }
                 if (HasFurnitureInOpening(opening))
                 { reason = "insidewalleditor_furniture_blocked"; continue; }
-                if (HasObstructingWall(opening, changedKeys, consumedWalls))
+                var replacedWalls = consumedWalls;
+                if (moved != null)
+                {
+                    opening.flip = moved.flip;
+                    if (moved.Overlaps(opening))
+                    {
+                        if (legacyWindow != null) replacedWalls = consumedWalls.Append(legacyWindow).ToArray();
+                        else changedKeys.Add(moved.Key);
+                    }
+                }
+                if (HasObstructingWall(opening, changedKeys, replacedWalls))
                 { reason = "insidewalleditor_door_wall_blocked"; continue; }
                 after.RemoveAll(cell => cell.sourceUuid != null && stagedModules.ContainsKey(cell.sourceUuid) && !consumedIds.Contains(cell.sourceUuid));
-                if (SameDoorState(before, after)) return;
+                if (legacyKey == null && SameDoorState(before, after)) return null;
                 var removedBefore = _data.GetRemovedNativeWalls(_address);
                 var removedAfter = removedBefore.Concat(consumedIds).Distinct().ToList();
-                _designer.ExecuteRevertibleAction(new WallEditorAction(this, _address, before, after, removedBefore, removedAfter));
-                _logger?.Info("[InsideWallEditor] opening committed: kind=" + opening.kind + " span=" + opening.span
-                    + " doorVariant=" + opening.doorVariant + " height=" + opening.height
-                    + " windowVariant=" + opening.windowVariant + " nativeModules=" + consumedIds.Count);
-                _ui?.SetStatus(WallEditorText.Ready);
-                return;
+                var windowsBefore = legacyKey == null ? null : _data.GetNativeWindows(_address);
+                var windowsAfter = windowsBefore?.Where(entry => entry.Key != legacyKey);
+                return new WallEditorAction(this, _address, before, after, removedBefore, removedAfter, windowsBefore, windowsAfter);
             }
             OpeningFailure(reason, "The opening needs enough clear, consecutive wall sections of the same height.");
+            return null;
         }
 
         internal static List<WallCell> BuildDemolitionState(IEnumerable<WallCell> cells, string cellKey)
@@ -1230,6 +1363,10 @@ namespace InsideWallEditor
 
         internal static List<WallCell> BuildWindowState(IEnumerable<WallCell> cells, string cellKey, int? preferredOffset = null,
             WindowVariant variant = WindowVariant.Classic)
+            => BuildWindowOpening(cells, cellKey, preferredOffset, variant, null);
+
+        private static List<WallCell> BuildWindowOpening(IEnumerable<WallCell> cells, string cellKey, int? preferredOffset,
+            WindowVariant variant, int? width)
         {
             if (!Enum.IsDefined(typeof(WindowVariant), variant)) return null;
             var after = cells.Select(cell => cell.Clone()).ToList();
@@ -1241,14 +1378,13 @@ namespace InsideWallEditor
                 selected.flip = !selected.flip;
                 return after;
             }
+            int span = width ?? NativeArchitecture.WindowSpan(selected.height, variant);
             if (selected.axis > 1) return BuildDiagonalOpening(after, selected, WallPieceKind.Window,
-                NativeArchitecture.WindowSpan(selected.height, variant), DoorVariant.Hinged, variant,
-                preferredOffset ?? NativeArchitecture.WindowSpan(selected.height, variant) / 2);
+                span, DoorVariant.Hinged, variant, preferredOffset ?? span / 2);
             after.Remove(selected);
             var parts = selected.SplitWall().ToList();
             after.AddRange(parts);
             var centre = parts[parts.Count / 2];
-            int span = NativeArchitecture.WindowSpan(selected.height, variant);
             foreach (int offset in preferredOffset.HasValue ? new[] { preferredOffset.Value } : Enumerable.Range(0, span).OrderBy(i => Mathf.Abs(i - span / 2)).ToArray())
             {
                 var opening = centre.Clone();
@@ -1568,6 +1704,8 @@ namespace InsideWallEditor
 
         private void CancelDrag()
         {
+            _movingWindow = null;
+            _movingLegacyWindow = null;
             CancelFloorInput();
             CancelAnchorPreview();
             _pendingPart=null;_partPreviewSignature=null;

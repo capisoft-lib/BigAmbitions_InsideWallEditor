@@ -12,11 +12,26 @@ namespace InsideWallEditor
         internal void Register(InteriorElement element)
         {
             if(element==null||string.IsNullOrEmpty(element.UUID))throw new InvalidOperationException("Missing dynamic surface identity.");
+            RegisterInGame(element);
+            _owned[element.UUID]=element;
+        }
+
+        // The game repopulates its cache from active objects when loading a villa,
+        // which excludes added surfaces on floors currently hidden from view.
+        internal void RestoreForDesigner()
+        {
+            if (_owned.Count == 0) return;
+            foreach (var element in _owned.Values)
+                if (element != null) RegisterInGame(element);
+            NativePaintBaseline.Register(_owned.Values);
+        }
+
+        private static void RegisterInGame(InteriorElement element)
+        {
             var cache=InteriorElementsHelper.InteriorElementsCache;
             if(cache.TryGetValue(element.UUID,out var previous)&&previous!=null&&!ReferenceEquals(previous,element))
                 throw new InvalidOperationException("Duplicate live dynamic interior surface id: "+element.UUID);
             cache[element.UUID]=element;
-            _owned[element.UUID]=element;
         }
         internal void Clear()
         {

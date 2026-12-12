@@ -6,6 +6,8 @@ using System.Reflection;
 using BigAmbitions.InteriorDesigner.Tools;
 using BigAmbitions.InteriorDesigner;
 using BigAmbitions.InteriorDesigner.InteriorElements;
+using BigAmbitions.Items;
+using BigAmbitions.PlacementSystem;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -32,6 +34,7 @@ namespace InsideWallEditor
             Patch("HoverInteriorElement",nameof(HoverPrice),true);
             Patch("ProcessAction",nameof(BeforeAction));
             Patch("ProcessAction",nameof(BeforeEyedropper),false,typeof(EyedropperTool));
+            Patch("TryPlaceItemOnRoof", nameof(Roof), targetType: typeof(PlacementSystem));
             InteriorElementTool.onToolStop+=RestorePaintColliders;
             EyedropperTool.onToolStop+=RestorePaintColliders;
         }
@@ -60,6 +63,18 @@ namespace InsideWallEditor
             var type = assembly.GetType("HarmonyLib.Harmony");
             var info = type?.GetMethod("GetPatchInfo", new[] { typeof(MethodBase) })?.Invoke(null, new object[] { target });
             return info?.GetType().GetProperty("Owners")?.GetValue(info) is IEnumerable owners && owners.Cast<object>().Any();
+        }
+
+        private static bool Roof(ref Vector3 itemPosition, Item ___ItemCached, ref bool ___IsNewItemPlacementValid, ref bool __result)
+        {
+            if (___ItemCached == null || !___ItemCached.snapToCeiling || WallEditorRuntime.Current == null
+                || !WallEditorRuntime.Current.TryGetBuiltCeiling(itemPosition, ___ItemCached.buildingHeightRequirement, out var support))
+                return true;
+            __result = support.HasValue;
+            if (support.HasValue) itemPosition.y = support.Value;
+            else ___IsNewItemPlacementValid = false;
+            // The native caller still validates ground, snapping and item collisions.
+            return false;
         }
 
         private static bool Rectangle(InteriorElement start, InteriorElement end, ref List<InteriorElement> __result)

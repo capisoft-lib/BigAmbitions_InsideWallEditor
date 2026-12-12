@@ -1,4 +1,4 @@
-# Inside Wall Editor 1.0.1
+# Inside Wall Editor 1.0.3
 
 [Français](releases~/1.0.0/README.fr.md) · [Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3847394987) · [Buy me a coffee](https://buymeacoffee.com/capitaine)
 
@@ -17,7 +17,11 @@ Inside Wall Editor adds a **Construction** toolbar to the Interior Designer and 
 
 In an **apartment**, you can add full-height partitions, half walls and countertops, fit doors, and change windows on compatible exterior walls. Hold **Ctrl** and drag to demolish wall sections. Apartment boundaries and shared hallways stay protected.
 
-In a **Hamptons house**, you can move exterior walls, lay floor tiles on the ground and upper levels, and connect them with a staircase. Placing stairs cuts an opening in the floor above. You can also place landings and railings, move the delivery zone, and reposition the hand truck pickup point. The street view still shows the original house exterior.
+To move a window you placed with the mod, select **Move Window** in the Window toolbar. Click the window, then a compatible exterior wall of the same height. The old opening closes automatically.
+
+In a **Hamptons house**, you can move exterior walls, lay floor tiles on the ground and upper levels, and connect them with a staircase. Use the game's **Floor** tool to apply a finish to the new tiles on either level. Placing stairs cuts an opening in the floor above. You can also place landings and railings, move the delivery zone, and reposition the hand truck pickup point. The street view still shows the original house exterior.
+
+You can hang ceiling lights on the ground floor under the upper-floor tiles you build, including in an extension built in the garden.
 
 The sixteen **empty plot blueprints**, `Empty_T1_Clean` through `Empty_T16_Clean`, are available separately on the Workshop. With the mod enabled, each opens as a cleared plot with its pool and fixed outdoor features where present. If you open one without the mod, the game warns you about the missing dependency. Continuing loads the original house. Enable the mod and reopen the original blueprint to get the empty plot back.
 
@@ -29,4 +33,4 @@ The sixteen **empty plot blueprints**, `Empty_T1_Clean` through `Empty_T16_Clean
 
 The mod loads building models and materials from the installed game. Its bundled Harmony 2.4.2 dependency is covered by the [Harmony MIT license](Harmony.LICENSE).
 
-Version 1.0.1 was tested with Big Ambitions build **3682**. From an edited Hamptons villa, click the street once to walk through the gate to the selected spot. The in-game interface supports English and French.
+Compatible with Big Ambitions build **3682**. From an edited Hamptons villa, click the street once to walk through the gate to the selected spot. The in-game interface supports English and French.

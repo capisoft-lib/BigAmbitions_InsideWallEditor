@@ -56,6 +56,18 @@ namespace InsideWallEditor
             return result.ToArray();
         }
 
+        internal static bool ContainsPoint(Vector3[] triangle, Vector3 point)
+        {
+            var a = triangle[1] - triangle[0];
+            var b = triangle[2] - triangle[0];
+            var offset = point - triangle[0];
+            float area = Cross(a, b);
+            if (Mathf.Abs(area) < .000001f) return false;
+            float u = Cross(offset, b) / area;
+            float v = Cross(a, offset) / area;
+            return u >= -.0001f && v >= -.0001f && u + v <= 1.0001f;
+        }
+
         internal static bool Shared(Edge a, Edge b, out Edge shared)
         {
             shared=default; var d=a.B-a.A; d.y=0; float length=d.magnitude;
