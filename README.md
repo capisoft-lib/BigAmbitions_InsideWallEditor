@@ -1,4 +1,4 @@
-# Inside Wall Editor 1.1.0
+# Inside Wall Editor 1.1.1
 
 [Français](releases~/1.1.0/README.fr.md) · [Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3847394987) · [Buy me a coffee](https://buymeacoffee.com/capitaine)
 

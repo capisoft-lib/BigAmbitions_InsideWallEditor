@@ -17,6 +17,8 @@ namespace InsideWallEditor
         internal readonly GameObject RemovedRoot;
         internal bool IsStaircase => RemovedRoot != null && RemovedRoot != Source.gameObject;
         private GameObject _links;
+        internal IReadOnlyList<OffMeshLink> Passages => _passages;
+        private readonly List<OffMeshLink> _passages = new List<OffMeshLink>();
         private readonly List<(Renderer renderer,bool enabled,bool forced)> _renderers=new List<(Renderer,bool,bool)>();
         private readonly List<(GameObject door, bool active)> _doors = new List<(GameObject, bool)>();
 
@@ -167,6 +169,7 @@ namespace InsideWallEditor
                 link.biDirectional = true; link.autoUpdatePositions = true;
                 link.area = 0; link.activated = true; link.enabled = true;
                 link.UpdatePositions();
+                _passages.Add(link);
             }
         }
 
@@ -188,6 +191,7 @@ namespace InsideWallEditor
 
         private void ClearPassages()
         {
+            _passages.Clear();
             if (_links == null) return;
             _links.SetActive(false);
             NativeArchitecture.Destroy(_links);

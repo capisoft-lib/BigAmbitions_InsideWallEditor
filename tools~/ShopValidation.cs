@@ -346,6 +346,99 @@ public static partial class ShopValidation
 
     public static void Run() => RunFixtures("-shops", Exercise);
 
+    public static void RunCollision() => RunFixtures("-shops", ExerciseCollision);
+
+    private static void ExerciseCollision(string name, bool baseline)
+    {
+        PrefabSize = "ba:buildingsize_" + name[0];
+        PrefabVersion = int.Parse(name.Substring(1));
+        Prefab = (GameObject)typeof(InsideWallNativeValidation).GetMethod("LoadBuilding", All)
+            .Invoke(null, new object[] { "buildingstructure" + name + ".prefab" });
+        StartRuntime();
+        foreach (var surface in Root.GetComponentsInChildren<Unity.AI.Navigation.NavMeshSurface>())
+            surface.AddData();
+        Manager.exitZones = Root.GetComponentsInChildren<ExitZone>().ToList();
+        var empty = Call(Data, "GetCells", Address);
+        var filter = new NavMeshQueryFilter { agentTypeID = 0, areaMask = NavMesh.AllAreas };
+        int examined = 0, physicallyClear = 0, direct = 0, linked = 0, manual = 0;
+        foreach (var wall in Native.Where(e => e.gameObject.activeInHierarchy
+                     && MeshName(e).StartsWith("SM_Partition_")
+                     && (bool)Static("NativeWallRemoval", "IsPlainModule", e)).ToArray())
+        {
+            var mesh = wall.meshFilter.sharedMesh.bounds;
+            Vector3 center = wall.transform.TransformPoint(new Vector3(mesh.center.x, mesh.min.y, mesh.center.z));
+            Vector3 across = wall.transform.forward;
+            if (!NavMesh.SamplePosition(center - across * .85f, out var a, .45f, filter)
+                || !NavMesh.SamplePosition(center + across * .85f, out var b, .45f, filter)) continue;
+            if (!NavMesh.Raycast(a.position, b.position, out _, filter)) continue;
+            var action = (IRevertibleAction)Activator.CreateInstance(T("WallEditorAction"), All, null,
+                new object[] { Runtime, Address, empty, empty, Array.Empty<string>(), new[] { wall.UUID },
+                    null, null, null, null, null, null }, null);
+            if (!action.Do()) continue;
+            examined++;
+            Physics.SyncTransforms();
+            if ((bool)Static("NativeWallRemoval", "PassageIsClear", a.position, b.position, null))
+            {
+                physicallyClear++;
+                if (!NavMesh.Raycast(a.position, b.position, out _, filter)) direct++;
+                var path = new NavMeshPath();
+                if (NavMesh.CalculatePath(a.position, b.position, filter, path)
+                    && path.status == NavMeshPathStatus.PathComplete
+                    && path.corners.All(p => Vector3.Distance(p, center) < 2f))
+                {
+                    linked++;
+                    if (Runtime.GetType().GetMethod("TryStartManualPassage", All) != null)
+                        manual += CheckManualCrossing(name, center, filter);
+                }
+                else Debug.Log("MISSING " + name + " " + MeshName(wall) + " center=" + center);
+            }
+            else
+            {
+                var hits = Physics.OverlapBox((a.position + b.position) * .5f + Vector3.up * .95f,
+                    new Vector3(.16f, .84f, Vector3.Distance(a.position, b.position) * .5f),
+                    Quaternion.LookRotation(b.position - a.position),
+                    Helpers.LayerHelper.wallsLayerMask | Helpers.LayerHelper.interactiveItemsAndOutlinedLayerMask,
+                    QueryTriggerInteraction.Ignore);
+                Debug.Log("BLOCKERS " + name + " " + MeshName(wall) + " " + string.Join(",",
+                    hits.Select(c => c.name + ":belongs=" + (wall.restOfColliders?.Contains(c) == true))));
+            }
+            Check(action.Undo() && wall.gameObject.activeSelf, name + " collision audit restores original wall");
+        }
+        Debug.Log("COLLISION " + name + " examined=" + examined + " clear=" + physicallyClear
+            + " direct=" + direct + " linked=" + linked + " manual=" + manual);
+        Check(examined > 0 && physicallyClear > 0, name + " native collision fixtures exercised");
+        if (Runtime.GetType().GetMethod("TryStartManualPassage", All) != null)
+            Check(linked == physicallyClear && manual == linked * 2, name + " every clear opening works in both directions");
+    }
+
+    private static int CheckManualCrossing(string name, Vector3 center, NavMeshQueryFilter filter)
+    {
+        var link = Root.GetComponentsInChildren<OffMeshLink>().Where(l => l.activated)
+            .OrderBy(l => Vector3.Distance((l.startTransform.position + l.endTransform.position) * .5f, center)).FirstOrDefault();
+        if (link == null) return 0;
+        int crossed = 0;
+        foreach (bool reversed in new[] { false, true })
+        {
+            var near = (reversed ? link.endTransform : link.startTransform).position;
+            var far = (reversed ? link.startTransform : link.endTransform).position;
+            var heading = Vector3.ProjectOnPlane(far - near, Vector3.up).normalized;
+            if (!NavMesh.Raycast(near, far, out var edge, filter)) { crossed++; continue; }
+            var start = edge.position - heading * .07f;
+            var args = new object[] { start, heading, filter, null, null };
+            var method = Runtime.GetType().GetMethod("FindManualPassage", All);
+            if ((bool)method.Invoke(Runtime, args)) crossed++;
+            else
+            {
+                var testPath = new NavMeshPath();
+                NavMesh.CalculatePath(start, far, filter, testPath);
+                Debug.Log("MANUAL MISS " + name + " near=" + near + " edge=" + edge.position
+                    + " return blocked=" + NavMesh.Raycast(start, near, out _, filter)
+                    + " clear=" + Static("NativeWallRemoval", "PassageIsClear", near, far, null)
+                    + " path=" + testPath.status + " corners=" + string.Join(" ", testPath.corners.Select(p => p.ToString("F3"))));
+            }
+        }
+        return crossed;
+    }
     private static void RunFixtures(string selection, Action<string, bool> exercise)
     {
         var errors = new List<string>();

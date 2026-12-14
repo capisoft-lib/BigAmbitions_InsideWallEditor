@@ -207,6 +207,15 @@ public static class NavigationValidation
 
     static void Clearances()
     {
+        var matches = T("WallEditorRuntime").GetMethod("MatchesManualPassage", Flags);
+        bool Aligned(Vector3 position, Vector3 heading) => (bool)matches.Invoke(null,
+            new object[] { position, heading, Vector3.zero, Vector3.forward });
+        Check(Aligned(Vector3.forward * .3f, Vector3.forward), "keyboard can enter a cleared passage");
+        Check(!Aligned(Vector3.zero, Vector3.right), "walking past the passage does not trigger a crossing");
+        Check(!Aligned(Vector3.zero, Vector3.back), "walking away does not trigger a crossing");
+        Check(!Aligned(Vector3.up * 3.5f, Vector3.forward), "passage on another floor cannot capture input");
+        Check(!Aligned(Vector3.right * .5f, Vector3.forward), "adjacent wall cannot capture input");
+
         var cell = New("WallCell");
         bool Blocks(float x, float y, float z) => (bool)T("WallEditorRuntime").GetMethod("OccupiesPassage", Flags)
             .Invoke(null, new object[] { cell, new Vector3(x, y, z) });

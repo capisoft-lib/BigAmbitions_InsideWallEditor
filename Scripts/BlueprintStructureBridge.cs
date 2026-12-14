@@ -71,7 +71,21 @@ namespace InsideWallEditor
             Patch(typeof(LayoutScreenshotGenerator),"GenerateThumbnails",nameof(AfterThumbnail),true);
             Patch(typeof(PlayerController), nameof(PlayerController.SetNewDestination), nameof(BeforeDestination), false);
             Patch(typeof(PlayerController), nameof(PlayerController.SetNewDestination), nameof(AfterDestination), true);
+            Patch(typeof(PlayerController), "HandleWasdNavigation", nameof(BeforeManualNavigation), false);
+            Patch(typeof(PlayerController), "HandleWasdNavigation", nameof(AfterManualNavigation), true);
             Patch(typeof(ViewBlockingEntity), nameof(ViewBlockingEntity.OnIoLeftClick), nameof(BeforeRoadClick), false);
+        }
+
+        private static bool BeforeManualNavigation(PlayerController __instance, ref bool __state)
+        {
+            __state = WallEditorRuntime.Current?.ContinueManualPassage(__instance) == true;
+            return !__state;
+        }
+
+        private static void AfterManualNavigation(PlayerController __instance, bool __state)
+        {
+            if (!__state)
+                WallEditorRuntime.Current?.TryManualPassage(__instance);
         }
 
         private static bool BeforeRoadClick(ViewBlockingEntity __instance, ref bool __result)
