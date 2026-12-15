@@ -6,8 +6,8 @@ using UnityEngine;
 [assembly: RegisterModClass(typeof(InsideWallEditor.InsideWallEditorMod))]
 [assembly: RegisterModClass(typeof(InsideWallEditor.InsideWallEditorBlueprintMod))]
 [assembly: RegisterModClass(typeof(InsideWallEditor.InsideWallEditorMenuMod))]
-[assembly: System.Reflection.AssemblyVersion("1.1.1.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.1.1")]
+[assembly: System.Reflection.AssemblyVersion("1.1.2.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.1.2")]
 
 namespace InsideWallEditor
 {

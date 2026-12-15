@@ -394,8 +394,59 @@ public static partial class ShopValidation
             wall.SetMaterialPreset(fresh, left.materialIndex, color);
             Call(Runtime, "SavePaintBeforeHouseExit", Manager);
             Check(IsNew(reg.interiorDesigns.Single(p => p.UUID == wall.UUID)), name + " house paint saved before registration clears");
+            CheckConstructedUpperWallPaint(reg);
         }
         if (name == "b1") CheckPaintFragments(reg);
+    }
+
+    private static void CheckConstructedUpperWallPaint(BuildingRegistration reg)
+    {
+        var cell = Activator.CreateInstance(T("WallCell"), true);
+        Set(cell, "x", 3f);
+        Set(cell, "z", 4f);
+        Set(cell, "y", 3.5f);
+        Set(cell, "level", 1);
+        Set(cell, "height", 3.5f);
+        var cells = Array.CreateInstance(T("WallCell"), 1);
+        cells.SetValue(cell, 0);
+        Call(Data, "Replace", Address, cells);
+        var heights = Manager.multipleHeightsBuildingController;
+        heights.currentHeightIndex = 1;
+        Call(Runtime, "RebuildStructures");
+        var wall = Dynamic.Single(e => e.IsWall);
+        string wallId = wall.UUID;
+        int cut = Mathf.RoundToInt(wall.meshFilter.sharedMesh.bounds.center.x * 10000);
+        Call(Runtime, "SetFloorTopology", new Dictionary<string, int[]> { ["wallpaint:" + wallId] = new[] { cut } });
+        Call(Runtime, "RebuildStructures");
+        var marker = T("NativeWallPaintPiece");
+        InteriorElement[] Pieces() => Root.GetComponentsInChildren<InteriorElement>(true)
+            .Where(e => e.GetComponent(marker) is Component piece
+                && ((InteriorElement)Get(piece, "Source")).UUID == wallId).ToArray();
+        var parts = Pieces();
+        Check(parts.Length == 2, "t12 constructed upper wall has two fragments");
+        var painted = parts[0];
+        var slot = painted.materialData.First(m => m.preset != null);
+        var alternate = InteriorElementsHelper.PresetsDictionary.Values.First(p => p.type.HasFlag(painted.type)
+            && p.uuid != slot.preset.uuid && p.material != null && p.variants.Count > 0);
+        painted.SetMaterialPreset(alternate, slot.materialIndex, 0);
+        string id = painted.UUID;
+        int index = slot.materialIndex;
+        heights.currentHeightIndex = 0;
+        Call(Runtime, "SyncNativeWallVisibility");
+        Call(Runtime, "SavePaintBeforeHouseExit", Manager);
+        Check(reg.interiorDesigns.Any(p => p.UUID == id && p.materials.Any(m => m.MaterialID == alternate.uuid)),
+            "t12 hidden upper fragment is serialized");
+
+        Call(Runtime, "ReleaseBuilding", false);
+        Call(Runtime, "AttachBuilding", Root.transform, Address);
+        var restored = Pieces();
+        Check(restored.Length == 2 && restored.All(e => !e.gameObject.activeInHierarchy),
+            "t12 reconstructs its upper wall fragments while the player is downstairs");
+        Check(restored.Single(p => p.UUID == id).materialData.Any(m => m.materialIndex == index && m.preset == alternate),
+            "t12 hidden fragment restores the selected paint");
+        heights.currentHeightIndex = 1;
+        Call(Runtime, "SyncNativeWallVisibility");
+        Check(restored.All(e => e.gameObject.activeInHierarchy), "t12 restored fragments are visible upstairs");
     }
 
     private static void CheckPaintFragments(BuildingRegistration reg)

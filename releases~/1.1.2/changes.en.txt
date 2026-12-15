@@ -1,0 +1,5 @@
+1.1.2 — Preserve wall paint after leaving or restarting
+
+- Save paint on original and constructed walls when leaving a Hamptons house.
+- Restore saved finishes once the interior has loaded.
+- Rebuild painted sections of constructed upper-floor walls even when you enter downstairs.

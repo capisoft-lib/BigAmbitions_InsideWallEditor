@@ -2362,7 +2362,7 @@ namespace InsideWallEditor
             if(_floorGeometry!=null)_floorBoundaries?.SetFloors(_floorGeometry.Floors);
             int floorLinks = _floorBoundaries?.Rebuild(_elements, _nativeRemovals.Select(r => r.Source), _nativeElements,_floorGeometry?.Managed==true) ?? 0;
             long floorsMs=rebuildClock.ElapsedMilliseconds;
-            _wallPaintGeometry?.Rebuild(_elements,_nativeElements,lookup,_floorTopologyOverride);
+            RebuildWallPaint(lookup);
             _floorTopologyOverride=null;
             if(IsHouse) {
                 _houseNavigation=_houseNavigation??new HouseNavigation(_anchor);
@@ -2388,6 +2388,27 @@ namespace InsideWallEditor
             _logger?.Info("[InsideWallEditor] rebuild timings: level="+CurrentLevel+" structuresMs="+structureMs
                 +" floorsMs="+(floorsMs-structureMs)+" wallPaintMs="+(rebuildClock.ElapsedMilliseconds-floorsMs)
                 +" totalMs="+rebuildClock.ElapsedMilliseconds+" nativeSurfaces="+(_nativeElements?.Length??0)+" added="+_elements.Count);
+        }
+
+        private void RebuildWallPaint(Dictionary<string, SerializedInteriorDesign> saved)
+        {
+            if (_wallPaintGeometry == null) return;
+
+            // A villa can load while the upper storey is hidden. Initialize its
+            // constructed paint fragments before applying the floor visibility.
+            var hiddenWalls = _elements.Where(element => element != null && element.IsWall)
+                .Select(element => element.transform.parent.gameObject)
+                .Where(root => !root.activeSelf && root.GetComponent<StructuralCellMarker>() != null)
+                .Distinct().ToArray();
+            try
+            {
+                foreach (var root in hiddenWalls) root.SetActive(true);
+                _wallPaintGeometry.Rebuild(_elements, _nativeElements, saved, _floorTopologyOverride);
+            }
+            finally
+            {
+                foreach (var root in hiddenWalls) root.SetActive(false);
+            }
         }
 
         private void RemoveRegisteredElements()
