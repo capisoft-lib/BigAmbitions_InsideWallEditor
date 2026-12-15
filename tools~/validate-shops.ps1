@@ -59,6 +59,13 @@ if (!$Baseline) {
     foreach ($version in $versions.Split(',')) {
         if ("$version residential tools" -notin $result.checks) { throw "Missing building $version" }
     }
+    $paint = Join-Path $Evidence 'paint-persistence.json'
+    & unity --json run $project --timeout 360 -- -nographics -job-worker-count 3 -executeMethod ShopValidation.RunPaintPersistence -modDll $Dll -nativeGame $Game -paintCases 'a2,b1,t12' -shopReport $paint -logFile "$work/paint-persistence.log"
+    if ($LASTEXITCODE -ne 0) { throw "Paint persistence validation failed. See $work/paint-persistence.log" }
+    $result = Get-Content -LiteralPath $paint -Raw | ConvertFrom-Json
+    if ($result.failed -or !$result.passed -or $result.dllSha256 -ne (Get-FileHash -LiteralPath $Dll).Hash) {
+        throw 'Paint persistence report missing, failed or mismatched.'
+    }
     $access = Join-Path $Evidence 'access.json'
     & unity --json run $project --timeout 1200 -- -nographics -job-worker-count 3 -executeMethod AccessValidation.Run -modDll $Dll -nativeGame $Game -accessCases 'graph,a1,b1,f1,l1,n1,c2,t5,t12,t16' -iterations 40 -shopReport $access -logFile "$work/access.log"
     if ($LASTEXITCODE -ne 0) { throw "Access validation failed. See $work/access.log" }

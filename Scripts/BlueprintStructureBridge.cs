@@ -65,6 +65,8 @@ namespace InsideWallEditor
             Patch(typeof(HandRevertibleAction),"Do",nameof(AfterNativeMove),true);
             Patch(typeof(HandRevertibleAction),"Undo",nameof(AfterNativeMoveUndo),true);
             Patch(typeof(BuildingManager),"LoadItems",nameof(AfterItemsLoaded),true);
+            Patch(typeof(BuildingManager), nameof(BuildingManager.SerializeInteriorDesign), nameof(AfterInteriorDesignSaved), true);
+            Patch(typeof(BuildingManager), "ExitFromHamptonsBuilding", nameof(BeforeHamptonsExit), false);
             Patch(typeof(InteriorDesignerUI),"OnSaveBlueprintUIClosed",nameof(BeforeSavedBlueprintClosed),false);
             Patch(typeof(InteriorDesignerUI),"OnSaveBlueprintUIClosed",nameof(AfterSavedBlueprintClosed),true);
             Patch(typeof(LayoutScreenshotGenerator),"GenerateThumbnails",nameof(BeforeThumbnail),false);
@@ -164,6 +166,12 @@ namespace InsideWallEditor
             if(__result)WallEditorRuntime.Current?.RecordNativeAnchorMove(__instance,(int)MovedItemIndex.GetValue(__instance),true);
         }
         private static void AfterItemsLoaded()=>WallEditorRuntime.Current?.RefreshAnchorTargets(true);
+
+        private static void AfterInteriorDesignSaved(BuildingManager __instance)
+            => WallEditorRuntime.Current?.RefreshSavedInteriorDesign(__instance);
+
+        private static void BeforeHamptonsExit(BuildingManager __instance)
+            => WallEditorRuntime.Current?.SavePaintBeforeHouseExit(__instance);
         private static void BeforeSavedBlueprintClosed(InteriorDesignerUI __instance,bool hasSaved,out bool __state)
         {
             __state=__instance.undoAllAfterBlueprintSave;

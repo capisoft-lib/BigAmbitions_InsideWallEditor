@@ -346,6 +346,101 @@ public static partial class ShopValidation
 
     public static void Run() => RunFixtures("-shops", Exercise);
 
+    public static void RunPaintPersistence() => RunFixtures("-paintCases", CheckPaintPersistence);
+
+    private static void CheckPaintPersistence(string name, bool baseline)
+    {
+        PrefabSize = "ba:buildingsize_" + name[0];
+        PrefabVersion = int.Parse(name.Substring(1));
+        Prefab = (GameObject)typeof(InsideWallNativeValidation).GetMethod("LoadBuilding", All)
+            .Invoke(null, new object[] { "buildingstructure" + name + ".prefab" });
+        StartRuntime(name.StartsWith("b") || name.StartsWith("t"));
+        var reg = Manager.buildingRegistration;
+        var wall = Native.First(e => e.IsWall && e.gameObject.activeInHierarchy && e.elementRenderer != null
+            && e.materialData.Count(m => m?.preset != null) > 1);
+        var left = wall.materialData.First(m => m?.preset != null);
+        var right = wall.materialData.First(m => m?.preset != null && m.materialIndex != left.materialIndex);
+        var fresh = InteriorElementsHelper.PresetsDictionary.Values.First(p => p.type.HasFlag(wall.type)
+            && p.uuid != left.preset.uuid && p.material != null && p.variants.Count > 0);
+        string otherSide = right.preset.uuid;
+        int otherColor = right.colorIndex;
+        int color = fresh.variants.Count > 1 ? 1 : 0;
+        var prior = wall.Serialize();
+        bool IsNew(SerializedInteriorDesign design) => design?.materials.Any(m => m.MaterialIndex == left.materialIndex
+            && m.MaterialID == fresh.uuid && m.ColorIndex == color) == true;
+
+        Manager.SerializeInteriorDesign();
+        reg.GenerateInteriorDesignerLookup();
+        wall.SetMaterialPreset(fresh, left.materialIndex, color);
+        Manager.SerializeInteriorDesign();
+        Check(IsNew(reg.interiorDesigns.Single(p => p.UUID == wall.UUID)), name + " native list has current paint");
+        Check(!IsNew(reg.GetInteriorDesignerLookup()[wall.UUID]), name + " reproduced stale native lookup");
+        Call(Runtime, "ReleaseBuilding", false);
+        Set(Runtime, "_blueprintCreator", false);
+        BuildingManager.ApplyInteriorDesign(new List<SerializedInteriorDesign> { prior }, new[] { wall });
+        Check(!IsNew(wall.Serialize()), name + " old native lookup can reset a wall");
+        Call(Runtime, "AttachBuilding", Root.transform, Address);
+        Check(IsNew(wall.Serialize()), name + " reattach loads saved preset and colour on original face");
+        Check(right.preset.uuid == otherSide && right.colorIndex == otherColor, name + " opposite face stays intact");
+
+        // A subsequent native save should immediately replace the lookup used
+        // on the next entry, without requiring the designer to open again.
+        wall.Deserialize(prior);
+        Manager.SerializeInteriorDesign();
+        Call(Runtime, "RefreshSavedInteriorDesign", Manager);
+        Check(!IsNew(reg.GetInteriorDesignerLookup()[wall.UUID]), name + " lookup follows subsequent save");
+        if (name.StartsWith("t"))
+        {
+            wall.SetMaterialPreset(fresh, left.materialIndex, color);
+            Call(Runtime, "SavePaintBeforeHouseExit", Manager);
+            Check(IsNew(reg.interiorDesigns.Single(p => p.UUID == wall.UUID)), name + " house paint saved before registration clears");
+        }
+        if (name == "b1") CheckPaintFragments(reg);
+    }
+
+    private static void CheckPaintFragments(BuildingRegistration reg)
+    {
+        var source = Native.First(e => e.IsWall && e.gameObject.activeInHierarchy && e.meshFilter?.sharedMesh != null
+            && MeshName(e).StartsWith("SM_Partition_") && e.materialData.Any(m => m?.preset != null));
+        int cut = Mathf.RoundToInt(source.meshFilter.sharedMesh.bounds.center.x * 10000);
+        Call(Runtime, "SetFloorTopology", new Dictionary<string, int[]> { ["wallpaint:" + source.UUID] = new[] { cut } });
+        Call(Runtime, "RebuildStructures");
+        InteriorElement[] Pieces()
+        {
+            var geometry = Get(Runtime, "_wallPaintGeometry");
+            return ((IEnumerable<InteriorElement>)geometry.GetType().GetProperty("Pieces", All).GetValue(geometry)).ToArray();
+        }
+        var pieces = Pieces();
+        Check(pieces.Length == 2, "b1 wall has two fragments");
+        var paint = pieces[0].materialData.First(m => m.preset != null);
+        var preset = InteriorElementsHelper.PresetsDictionary.Values.First(p => p.type.HasFlag(source.type)
+            && p.uuid != paint.preset.uuid && p.material != null && p.variants.Count > 0);
+        pieces[0].SetMaterialPreset(preset, paint.materialIndex, 0);
+        string id = pieces[0].UUID;
+        Manager.SerializeInteriorDesign();
+        Check(reg.interiorDesigns.Any(e => e.UUID == id), "b1 fragment row serialized");
+        Call(Runtime, "ReleaseBuilding", false);
+        reg.StreetName = "ba:street_test";
+        reg.StreetNumber = 1;
+        Manager.enteringBuilding = true;
+        Call(Runtime, "RefreshBuilding");
+        Check(Get(Runtime, "_anchor") == null, "b1 waits while the native layout is loading");
+        Manager.enteringBuilding = false;
+        Manager.exitingBuilding = true;
+        Call(Runtime, "RefreshBuilding");
+        Check(Get(Runtime, "_anchor") == null, "b1 waits while the native layout is unloading");
+        Manager.exitingBuilding = false;
+        Root.SetActive(false);
+        Call(Runtime, "RefreshBuilding");
+        Check(Get(Runtime, "_anchor") == null, "b1 ignores the deactivated previous interior");
+        Root.SetActive(true);
+        Call(Runtime, "AttachBuilding", Root.transform, Address);
+        var restored = Pieces();
+        Check(restored.Length == 2, "b1 saved fragment ranges rebuild with no forced cuts");
+        Check(restored.Single(p => p.UUID == id).materialData.Any(m => m.materialIndex == paint.materialIndex && m.preset == preset),
+            "b1 saved fragment keeps paint after returning");
+    }
+
     public static void RunCollision() => RunFixtures("-shops", ExerciseCollision);
 
     private static void ExerciseCollision(string name, bool baseline)

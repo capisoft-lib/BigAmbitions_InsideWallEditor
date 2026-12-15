@@ -123,6 +123,7 @@ namespace InsideWallEditor
                 if(_anchor==null||_attachedRegistration==null||!InstanceBehavior<BuildingManager>.IsInitialized)return false;
                 var manager=InstanceBehavior<BuildingManager>.Instance;
                 return ReferenceEquals(manager.buildingRegistration,_attachedRegistration)
+                    && (_blueprintCreator || manager.currentBuildingVersion == _anchor)
                     &&manager.building!=null&&manager.building.BuildingSize==_attachedSize&&manager.building.BuildingVersion==_attachedVersion;
             }
         }
@@ -275,10 +276,13 @@ namespace InsideWallEditor
                 return;
             }
             var manager = InstanceBehavior<BuildingManager>.Instance;
+            // The city sets the next registration before the asynchronous
+            // layout load replaces currentBuildingVersion.
+            if (!_blueprintCreator && (manager.enteringBuilding || manager.exitingBuilding)) return;
             // The creator previews another variant before LoadBuilding updates currentBuildingVersion.
             var anchor = _blueprintCreator ? _blueprintAnchor : manager.currentBuildingVersion;
             if (anchor == null || manager.buildingRegistration == null
-                || (!_blueprintCreator && !manager.buildingRegistration.HasValidAddress))
+                || (!_blueprintCreator && (!anchor.gameObject.activeInHierarchy || !manager.buildingRegistration.HasValidAddress)))
                 return;
             string address;
             try { address = _blueprintCreator ? BlueprintAddress : WallAddress.Create(manager.buildingRegistration.StreetName, manager.buildingRegistration.StreetNumber); }
@@ -312,6 +316,7 @@ namespace InsideWallEditor
                 // prefab must not adopt the previous runtime's dying surfaces.
                 _nativeElements = anchor.GetComponentsInChildren<InteriorElement>(true)
                     .Where(e=>e.UUID==null||!e.UUID.StartsWith("insidewalleditor:",StringComparison.Ordinal)).ToArray();
+                RestoreOriginalWallPaint();
                 _floorBoundaries = new NativeFloorBoundaries(anchor, _nativeElements);
                 _floorGeometry = new NativeFloorGeometry(anchor,_nativeElements,_addressToken);
                 if(IsHouse){_stairRepairs=new NativeStairRepairs(anchor,_nativeElements,_architecture,_addressToken);_houseShadows=new NativeHouseShadows(anchor,_nativeElements);_houseClear=new NativeHouseClear(anchor,_nativeElements);}
@@ -339,6 +344,35 @@ namespace InsideWallEditor
         }
 
         private void DetachBuilding() => ReleaseBuilding(true);
+
+        private void RestoreOriginalWallPaint()
+        {
+            if (_blueprintCreator || !_attachedRegistration.RentedByPlayer) return;
+            _attachedRegistration.GenerateInteriorDesignerLookup();
+            var saved = _attachedRegistration.GetInteriorDesignerLookup();
+            // Apply the original faces before they are replaced or split. The
+            // game may have applied the previous lookup to the reused layout.
+            foreach (var wall in _nativeElements)
+                if (wall != null && wall.IsWall && !string.IsNullOrEmpty(wall.UUID)
+                    && saved.TryGetValue(wall.UUID, out var paint))
+                    NativeWallPaintGeometry.RestorePaint(wall, paint);
+        }
+
+        internal void RefreshSavedInteriorDesign(BuildingManager manager)
+        {
+            if (!_blueprintCreator && AttachedRegistrationIsCurrent && manager.buildingRegistration.RentedByPlayer)
+                manager.buildingRegistration.GenerateInteriorDesignerLookup();
+        }
+
+        internal void SavePaintBeforeHouseExit(BuildingManager manager)
+        {
+            // Unlike other interiors, the house exit clears the registration
+            // without calling SerializeInteriorDesign.
+            if (_blueprintCreator || !IsHouse || !AttachedRegistrationIsCurrent
+                || !manager.buildingRegistration.RentedByPlayer) return;
+            try { manager.SerializeInteriorDesign(); }
+            catch (Exception exception) { Report(exception); }
+        }
 
         private void ReleaseBuilding(bool serialize)
         {
