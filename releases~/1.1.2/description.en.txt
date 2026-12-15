@@ -1,7 +1,7 @@
 Move a shop’s stockroom door, turn a studio into a one-bedroom apartment or rebuild a Hamptons house. Enable Inside Wall Editor, then open [b]Construction[/b] in the Interior Designer or the main-menu Blueprint Creator.
 
 [h2]Fixed in 1.1.2[/h2]
-Wall finishes are saved when you leave a Hamptons house, including walls you built from scratch. Paint on divided walls is restored even when you enter downstairs and the upper floor is hidden.
+Wall finishes are saved when you leave a Hamptons house, including walls you built from scratch. Paint on divided walls is restored even when you enter downstairs and the upper floor is hidden. Repainted exterior faces keep their selected finish after reloading.
 
 [h2]Shops and route checks[/h2]
 [b]Move a door in your shop[/b]

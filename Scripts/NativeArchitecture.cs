@@ -337,9 +337,6 @@ namespace InsideWallEditor
             finish.Apply();
         }
 
-        internal static void CopyExteriorFinish(InteriorElement source, InteriorElement target)
-            => target.GetComponent<NativeExteriorFinish>()?.Apply();
-
         private static void AddNavigation(WallGeometryResult result, InteriorElement element)
         {
             // Vanilla interiors have baked navigation. Only newly placed blockers need carving.
@@ -380,6 +377,9 @@ namespace InsideWallEditor
             if (properties.isEmpty) Source.elementRenderer.GetPropertyBlock(properties);
             foreach (int slot in Slots)
             {
+                // Paintable slots already have a finish supplied by the editor.
+                // Inherit only the facade materials that cannot be repainted.
+                if (Target.materialData.Any(data => data.materialIndex == slot)) continue;
                 materials[slot] = original;
                 Target.elementRenderer.SetPropertyBlock(properties, slot);
             }

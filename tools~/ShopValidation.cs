@@ -395,8 +395,10 @@ public static partial class ShopValidation
             Call(Runtime, "SavePaintBeforeHouseExit", Manager);
             Check(IsNew(reg.interiorDesigns.Single(p => p.UUID == wall.UUID)), name + " house paint saved before registration clears");
             CheckConstructedUpperWallPaint(reg);
+            CheckPaintableFacade(reg);
         }
         if (name == "b1") CheckPaintFragments(reg);
+        if (name == "a2") CheckFixedFacade();
     }
 
     private static void CheckConstructedUpperWallPaint(BuildingRegistration reg)
@@ -447,6 +449,80 @@ public static partial class ShopValidation
         heights.currentHeightIndex = 1;
         Call(Runtime, "SyncNativeWallVisibility");
         Check(restored.All(e => e.gameObject.activeInHierarchy), "t12 restored fragments are visible upstairs");
+    }
+
+    private static int OutsideSlot(InteriorElement element)
+    {
+        var outward = element.transform.TransformDirection(Vector3.back);
+        var mesh = element.meshFilter.sharedMesh;
+        return Enumerable.Range(0, Math.Min(mesh.subMeshCount, element.elementRenderer.sharedMaterials.Length))
+            .Where(i => mesh.GetIndexCount(i) >= 3 && Vector3.Dot(element.GetForwardDirectionOfSubMesh(i).normalized, outward) > .95f)
+            .DefaultIfEmpty(-1).First();
+    }
+
+    private static void CheckFixedFacade()
+    {
+        var source = Native.First(e => e.IsWall && e.meshFilter?.sharedMesh != null && e.elementRenderer != null
+            && (bool)Static("NativeArchitecture", "IsExterior", e) && OutsideSlot(e) >= 0
+            && e.materialData.All(m => m.materialIndex != OutsideSlot(e)));
+        var cell = Activator.CreateInstance(T("WallCell"), true);
+        Set(cell, "height", 4.5f);
+        var result = Call(Architecture, "Build", Root.transform, cell, "fixed-facade-fixture", source, true);
+        try
+        {
+            var wall = ((IEnumerable<InteriorElement>)Get(result, "Elements")).Single();
+            var finish = wall.GetComponent(T("NativeExteriorFinish"));
+            Check(finish != null && (bool)Get(finish, "Fixed"), "a2 native fixed facade stays protected");
+            var slots = (int[])Get(finish, "Slots");
+            Check(wall.materialData.All(m => !slots.Contains(m.materialIndex)), "a2 protected facade has no paint slots");
+            var outerMaterial = source.elementRenderer.sharedMaterials[OutsideSlot(source)];
+            Call(finish, "Apply");
+            Check(slots.All(i => wall.elementRenderer.sharedMaterials[i] == outerMaterial),
+                "a2 fixed facade inherits its original material");
+        }
+        finally { UnityEngine.Object.DestroyImmediate((GameObject)Get(result, "Root")); }
+    }
+
+    private static void CheckPaintableFacade(BuildingRegistration reg)
+    {
+        var source = Native.First(e => e.IsWall && (int)Static("NativeArchitecture", "HeightLevel", e) == 0
+            && MeshName(e) == "SM_Perimeter_1x3.5" && (bool)Static("NativeArchitecture", "IsExterior", e)
+            && e.materialData.Any(m => m.materialIndex == OutsideSlot(e)));
+        var cell = Activator.CreateInstance(T("WallCell"), true);
+        Set(cell, "x", 3f);
+        Set(cell, "z", 4f);
+        Set(cell, "height", 3.5f);
+        Set(cell, "axis", Mathf.Abs(Root.transform.InverseTransformDirection(source.transform.right).x) > .5f ? 0 : 1);
+        Set(cell, "wallVariant", Enum.Parse(T("WallVariant"), "Exterior"));
+        Set(cell, "sourceUuid", source.UUID);
+        var cells = Array.CreateInstance(T("WallCell"), 1);
+        cells.SetValue(cell, 0);
+        Call(Data, "Replace", Address, cells);
+        Call(Data, "ReplaceRemovedNativeWalls", Address, new[] { source.UUID });
+        Manager.multipleHeightsBuildingController.currentHeightIndex = 0;
+        Call(Runtime, "RebuildStructures");
+        var wall = Dynamic.Single(e => e.IsWall);
+        var finish = wall.GetComponent(T("NativeExteriorFinish"));
+        Check(finish != null && !(bool)Get(finish, "Fixed"), "t12 replicated facade has a paintable exterior");
+        var slots = (int[])Get(finish, "Slots");
+        var outer = wall.materialData.First(m => slots.Contains(m.materialIndex) && m.preset != null);
+        int outerIndex = outer.materialIndex;
+        var originalMaterial = wall.elementRenderer.sharedMaterials[outerIndex];
+        var fresh = InteriorElementsHelper.PresetsDictionary.Values.First(p => p.type.HasFlag(wall.type)
+            && p.uuid != outer.preset.uuid && p.material != null && p.material != outer.preset.material && p.variants.Count > 0);
+        wall.SetMaterialPreset(fresh, outerIndex, 0);
+        var paintedMaterial = wall.elementRenderer.sharedMaterials[outerIndex];
+        Check(paintedMaterial != originalMaterial, "t12 facade is visibly repainted");
+        Call(Runtime, "SavePaintBeforeHouseExit", Manager);
+        Check(reg.interiorDesigns.Any(p => p.UUID == wall.UUID && p.materials.Any(m => m.MaterialID == fresh.uuid
+            && m.MaterialIndex == outerIndex)), "t12 painted facade is saved");
+        Call(Runtime, "ReleaseBuilding", false);
+        Call(Runtime, "AttachBuilding", Root.transform, Address);
+        var restored = Dynamic.Single(e => e.IsWall);
+        Check(restored.materialData.Any(m => m.materialIndex == outerIndex && m.preset == fresh),
+            "t12 facade paint record is restored on return");
+        Check(restored.elementRenderer.sharedMaterials[outerIndex] == paintedMaterial,
+            "t12 inherited facade materials do not cover the restored paint");
     }
 
     private static void CheckPaintFragments(BuildingRegistration reg)

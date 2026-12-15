@@ -1,7 +1,7 @@
 Déplacez la porte de la réserve d’un magasin, séparez la chambre du salon dans un studio ou reconstruisez une maison des Hamptons. Activez Inside Wall Editor, puis ouvrez [b]Construction[/b] dans l’éditeur intérieur ou dans le créateur de blueprints du menu principal.
 
 [h2]Correctif 1.1.2[/h2]
-La peinture est enregistrée quand vous quittez une maison des Hamptons, y compris sur les murs que vous avez construits de zéro. Les portions peintes des murs découpés sont restaurées même si vous entrez au rez-de-chaussée avec l’étage masqué.
+La peinture est enregistrée quand vous quittez une maison des Hamptons, y compris sur les murs que vous avez construits de zéro. Les portions peintes des murs découpés sont restaurées même si vous entrez au rez-de-chaussée avec l’étage masqué. Les façades repeintes conservent leur teinte après rechargement.
 
 [h2]Magasins et trajets[/h2]
 [b]Déplacer une porte dans un magasin[/b]

@@ -3,3 +3,4 @@
 - Save paint on original and constructed walls when leaving a Hamptons house.
 - Restore saved finishes once the interior has loaded.
 - Rebuild painted sections of constructed upper-floor walls even when you enter downstairs.
+- Keep restored exterior paint visible on paintable facades.

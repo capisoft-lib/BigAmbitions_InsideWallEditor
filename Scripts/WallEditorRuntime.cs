@@ -2338,11 +2338,8 @@ namespace InsideWallEditor
             foreach (var element in _elements)
             {
                 var cell = element.GetComponentInParent<StructuralCellMarker>()?.Cell;
-                var source = NativeSource(cell);
-                var legacy = element.GetComponentInParent<NativeWallSourceMarker>();
-                if (source == null && legacy != null) source = NativeElement(legacy.SourceUuid);
-                NativeArchitecture.CopyExteriorFinish(source, element);
                 var finish = element.GetComponent<NativeExteriorFinish>();
+                finish?.Apply();
                 if (cell?.kind == WallPieceKind.Window && finish != null)
                     _logger?.Info("[InsideWallEditor] window facade: sourceMesh=" + finish.Source.meshFilter.sharedMesh.name
                         + " sourceSlot=" + finish.SourceIndex + " targetSlots=" + string.Join(",", finish.Slots)
